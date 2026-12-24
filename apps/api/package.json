@@ -1,0 +1,24 @@
+{
+  "name": "@aivora/api",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@aivora/shared": "*",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "groq-sdk": "^1.6.0",
+    "helmet": "^9.0.0",
+    "pino": "^10.4.0",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  }
+}

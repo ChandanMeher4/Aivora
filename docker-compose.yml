@@ -1,0 +1,27 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - apps/api/.env
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      ALLOWED_ORIGINS: http://localhost:5173
+    restart: unless-stopped
+
+  # Optional GPU/CPU XTTS voice clone worker — start with:
+  # docker compose --profile voice-clone up --build
+  tts-xtts:
+    profiles: ["voice-clone"]
+    build:
+      context: services/tts-xtts
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:5000:5000"
+    env_file:
+      - services/tts-xtts/.env
+    restart: unless-stopped

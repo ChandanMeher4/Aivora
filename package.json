@@ -1,0 +1,25 @@
+{
+  "name": "aivora",
+  "private": true,
+  "version": "2.0.0",
+  "description": "AIvora — Real-time emotion-aware dialogue enhancement, voice synthesis, and 3D avatar engine.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@aivora/web",
+    "dev:web": "npm run dev --workspace=@aivora/web",
+    "dev:api": "npm run dev --workspace=@aivora/api",
+    "start": "npm run start --workspace=@aivora/api",
+    "build": "npm run build --workspace=@aivora/web",
+    "lint": "npm run lint --workspace=@aivora/web",
+    "check:api": "node --input-type=module -e \"import { execFileSync } from 'node:child_process'; import { readdirSync } from 'node:fs'; import { join } from 'node:path'; const walk=(d)=>readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(join(d,e.name)):e.name.endsWith('.js')?[join(d,e.name)]:[]); for (const f of [...walk('packages/shared/src'),...walk('apps/api/src')]) execFileSync(process.execPath,['--check',f],{stdio:'inherit'}); console.log('JS syntax OK');\"",
+    "test": "node --test packages/shared/test/*.test.js apps/api/test/*.test.js apps/web/test/*.test.js",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
+  }
+}

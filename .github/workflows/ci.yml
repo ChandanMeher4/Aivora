@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Syntax check API & shared packages
+        run: npm run check:api
+
+      - name: Lint web app
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Check Python worker syntax
+        run: python -m py_compile services/tts-xtts/app.py services/tts-xtts/tests/test_app.py
+
+      - name: Security audit (production dependencies)
+        run: npm run audit:prod

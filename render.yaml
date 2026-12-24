@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: aivora-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8080"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ENABLE_VOICE_CLONE
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CARTESIA_API_KEY
+        sync: false
+      - key: CARTESIA_VOICE_ID
+        value: e7cc2b3d-b862-49a1-ac63-cb578c74daa1
+      - key: CARTESIA_MODEL_ID
+        value: sonic-latest
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
