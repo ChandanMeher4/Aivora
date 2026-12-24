@@ -8,6 +8,20 @@ import {
   ClientMessageSchema,
 } from '../src/schemas.js';
 import { encodePcmFrame, decodePcmFrame, PCM_BINARY_TAG } from '../src/protocol.js';
+import { DEFAULT_VOICE_ID, isValidVoiceId } from '../src/voices.js';
+
+test('voice allowlist accepts curated IDs and rejects unknown IDs', () => {
+  assert.equal(isValidVoiceId(DEFAULT_VOICE_ID), true);
+  assert.equal(isValidVoiceId('not-a-real-voice'), false);
+  assert.equal(
+    ClientMessageSchema.safeParse({ type: 'config', voiceId: DEFAULT_VOICE_ID }).success,
+    true,
+  );
+  assert.equal(
+    ClientMessageSchema.safeParse({ type: 'config', voiceId: 'evil-voice-id' }).success,
+    false,
+  );
+});
 
 test('clampVad clamps values and handles invalid inputs', () => {
   assert.deepEqual(clampVad([-2, 0.5, 5]), [-1, 0.5, 1]);

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { LIMITS } from '@aivora/shared/protocol';
 import { SUPPORTED_LANGUAGES } from '@aivora/shared/emotions';
+import { CARTESIA_VOICES } from '@aivora/shared/voices';
 import { config } from '../config/env.js';
 import { checkXttsHealth } from '../services/xttsClient.js';
 
@@ -25,5 +26,7 @@ healthRouter.get('/capabilities', async (_req, res) => {
     maxAudioBytes: LIMITS.MAX_AUDIO_BYTES,
     maxAudioSeconds: LIMITS.MAX_AUDIO_SECONDS,
     languages: SUPPORTED_LANGUAGES,
+    voices: CARTESIA_VOICES,
+    defaultVoiceId: config.cartesia.voiceId,
   });
 });

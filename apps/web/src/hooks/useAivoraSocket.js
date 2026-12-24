@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AUDIO_SAMPLE_RATE, WS_EVENTS, decodePcmFrame } from '@aivora/shared/protocol';
+import { CARTESIA_VOICES, DEFAULT_VOICE_ID } from '@aivora/shared/voices';
 import { getApiBaseUrl, getWsUrl } from '../config/env.js';
 import { mergePcmChunksToInt16, pcmInt16ToNormalizedFloat32, float32ToWav } from '../lib/audio.js';
 
@@ -24,6 +25,8 @@ export function useAivoraSocket({
     maxAudioBytes: 10 * 1024 * 1024,
     maxAudioSeconds: 60,
     languages: [{ code: 'auto', label: 'Auto-Detect' }, { code: 'en', label: 'English' }],
+    voices: CARTESIA_VOICES,
+    defaultVoiceId: DEFAULT_VOICE_ID,
   });
 
   const socketRef = useRef(null);
@@ -241,7 +244,7 @@ export function useAivoraSocket({
     };
   }, [capabilitiesLoaded, capabilities.requiresTicket, turnstileToken]);
 
-  const sendAudio = useCallback(async (blobOrFile, { useVoiceClone, language, consentGranted, prosody }) => {
+  const sendAudio = useCallback(async (blobOrFile, { useVoiceClone, language, voiceId, consentGranted, prosody }) => {
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       callbacksRef.current.onError?.('Not connected to the backend yet. Please wait for the green indicator.');
@@ -259,6 +262,7 @@ export function useAivoraSocket({
           type: WS_EVENTS.CONFIG,
           useVoiceClone: Boolean(useVoiceClone),
           language: language || 'auto',
+          ...(voiceId ? { voiceId } : {}),
           consentGranted: Boolean(consentGranted),
           ...(prosody ? { prosody } : {}),
         }),

@@ -29,6 +29,7 @@ export async function runPipeline(
   const {
     useVoiceClone = false,
     language = 'auto',
+    voiceId,
     consentGranted = false,
     prosody,
   } = options;
@@ -122,6 +123,7 @@ export async function runPipeline(
       : await cartesiaFn(cleanText, {
           emotion: director.overall_emotion,
           language,
+          voiceId,
           signal,
           onPcmChunk,
           onTimestamps: (ts) => {

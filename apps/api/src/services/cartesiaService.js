@@ -1,4 +1,5 @@
 import { AUDIO_SAMPLE_RATE, ERROR_CODES } from '@aivora/shared/protocol';
+import { isValidVoiceId } from '@aivora/shared/voices';
 import { config } from '../config/env.js';
 import { AppError, isAbortError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -27,7 +28,7 @@ const TARGET_BATCH_BYTES = 32 * 1024; // 32 KiB even-aligned binary chunks
  */
 export async function synthesizeWithCartesia(
   cleanText,
-  { emotion = 'neutral', language = 'auto', signal, onPcmChunk, onTimestamps } = {},
+  { emotion = 'neutral', language = 'auto', voiceId, signal, onPcmChunk, onTimestamps } = {},
 ) {
   if (!config.cartesia.apiKey) {
     throw new AppError(ERROR_CODES.TTS_FAILED, 'Cloud voice synthesis is not configured on this server.', {
@@ -35,6 +36,7 @@ export async function synthesizeWithCartesia(
     });
   }
 
+  const resolvedVoiceId = isValidVoiceId(voiceId) ? voiceId : config.cartesia.voiceId;
   const controls = EMOTION_CONTROLS[emotion] || EMOTION_CONTROLS.neutral;
   const timeoutSignal = AbortSignal.timeout(config.cartesia.timeoutMs);
 
@@ -54,7 +56,7 @@ export async function synthesizeWithCartesia(
         ...(language && language !== 'auto' ? { language } : {}),
         voice: {
           mode: 'id',
-          id: config.cartesia.voiceId,
+          id: resolvedVoiceId,
           __experimental_controls: {
             speed: controls.speed,
             emotion: controls.emotion,

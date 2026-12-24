@@ -1,4 +1,4 @@
-import { Globe, Mic, Square, Upload, XCircle } from 'lucide-react';
+import { AudioLines, Globe, Mic, Square, Upload, XCircle } from 'lucide-react';
 
 export default function ControlDock({
   isConnected,
@@ -11,6 +11,10 @@ export default function ControlDock({
   language,
   languages,
   onLanguageChange,
+  voiceId,
+  voices = [],
+  onVoiceChange,
+  useVoiceClone = false,
   onToggleRecord,
   onFileUpload,
   onCancel,
@@ -126,22 +130,46 @@ export default function ControlDock({
           </span>
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-gray-400">
-          <Globe className="w-3.5 h-3.5 text-purple-300" />
-          <span className="sr-only">Language</span>
-          <select
-            value={language}
-            onChange={(e) => onLanguageChange(e.target.value)}
-            disabled={loading || isRecording}
-            className="bg-black/60 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-gray-200 focus:border-purple-400"
-          >
-            {languages.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {voices.length > 0 && (
+            <label
+              className="flex items-center gap-2 text-xs text-gray-400"
+              title={useVoiceClone ? 'Disabled while XTTS voice cloning is active' : 'Select Cartesia voice'}
+            >
+              <AudioLines className="w-3.5 h-3.5 text-purple-300" />
+              <span className="sr-only">Voice</span>
+              <select
+                value={voiceId}
+                onChange={(e) => onVoiceChange(e.target.value)}
+                disabled={loading || isRecording || useVoiceClone}
+                className="bg-black/60 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-gray-200 focus:border-purple-400 disabled:opacity-50"
+              >
+                {voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} ({v.gender})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            <Globe className="w-3.5 h-3.5 text-purple-300" />
+            <span className="sr-only">Language</span>
+            <select
+              value={language}
+              onChange={(e) => onLanguageChange(e.target.value)}
+              disabled={loading || isRecording}
+              className="bg-black/60 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-gray-200 focus:border-purple-400"
+            >
+              {languages.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
     </section>
   );

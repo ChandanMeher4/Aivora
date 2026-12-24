@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { MOOD_MAP, STAGE_DIRECTION_GESTURES } from '@aivora/shared/emotions';
+import { DEFAULT_VOICE_ID } from '@aivora/shared/voices';
 import { TURNSTILE_SITE_KEY } from './config/env.js';
 import { useAivoraSocket } from './hooks/useAivoraSocket.js';
 import { useAudioRecorder } from './hooks/useAudioRecorder.js';
@@ -38,6 +39,7 @@ export default function App() {
   const [avatarMode, setAvatarMode] = useState('3d'); // '3d' | '2d'
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [language, setLanguage] = useState('auto');
+  const [voiceId, setVoiceId] = useState(DEFAULT_VOICE_ID);
   const [useVoiceClone, setUseVoiceClone] = useState(false);
   const [consentGranted, setConsentGranted] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -153,11 +155,12 @@ export default function App() {
       await socket.sendAudio(blob, {
         useVoiceClone: useVoiceClone && socket.capabilities.voiceCloneAvailable,
         language,
+        voiceId,
         consentGranted,
         prosody,
       });
     },
-    [consentGranted, language, replaceEnhancedUrl, replaceOriginalUrl, socket, useVoiceClone],
+    [consentGranted, language, replaceEnhancedUrl, replaceOriginalUrl, socket, useVoiceClone, voiceId],
   );
 
   const recorder = useAudioRecorder({
@@ -562,6 +565,10 @@ export default function App() {
                 language={language}
                 languages={socket.capabilities.languages}
                 onLanguageChange={setLanguage}
+                voiceId={voiceId}
+                voices={socket.capabilities.voices}
+                onVoiceChange={setVoiceId}
+                useVoiceClone={useVoiceClone}
                 onToggleRecord={handleToggleRecord}
                 onFileUpload={handleFileUpload}
                 onCancel={socket.cancelJob}

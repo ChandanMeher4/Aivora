@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { DEFAULT_VOICE_ID } from '@aivora/shared/voices';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -55,7 +56,7 @@ const EnvSchema = z.object({
     }),
 
   CARTESIA_API_KEY: z.string().optional().default(''),
-  CARTESIA_VOICE_ID: z.string().default('e7cc2b3d-b862-49a1-ac63-cb578c74daa1'),
+  CARTESIA_VOICE_ID: z.string().default(DEFAULT_VOICE_ID),
   CARTESIA_MODEL_ID: z.string().default('sonic-latest'),
 
   ENABLE_VOICE_CLONE: boolFromEnv(false),

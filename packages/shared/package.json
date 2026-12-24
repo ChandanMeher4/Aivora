@@ -6,7 +6,8 @@
   "exports": {
     "./emotions": "./src/emotions.js",
     "./protocol": "./src/protocol.js",
-    "./schemas": "./src/schemas.js"
+    "./schemas": "./src/schemas.js",
+    "./voices": "./src/voices.js"
   },
   "dependencies": {
     "zod": "^4.6.7"

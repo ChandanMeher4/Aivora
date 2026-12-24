@@ -31,6 +31,7 @@ export class SessionManager {
       config: {
         useVoiceClone: false,
         language: 'auto',
+        voiceId: config.cartesia.voiceId,
         consentGranted: false,
         prosody: undefined,
       },
@@ -132,6 +133,7 @@ export class SessionManager {
         session.config = {
           useVoiceClone: msg.useVoiceClone && config.xtts.enabled,
           language: msg.language,
+          voiceId: msg.voiceId || config.cartesia.voiceId,
           consentGranted: msg.consentGranted,
           prosody: msg.prosody,
         };

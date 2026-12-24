@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { EMOTIONS, SUPPORTED_LANGUAGES } from './emotions.js';
 import { LIMITS } from './protocol.js';
+import { CARTESIA_VOICES } from './voices.js';
 
 const languageCodes = SUPPORTED_LANGUAGES.map((l) => l.code);
+const voiceIds = CARTESIA_VOICES.map((v) => v.id);
 
 export const clamp = (value, min, max) => {
   const n = Number(value);
@@ -56,6 +58,7 @@ export const ClientConfigMessageSchema = z
     type: z.literal('config'),
     useVoiceClone: z.boolean().default(false),
     language: z.enum(languageCodes).default('auto'),
+    voiceId: z.enum(voiceIds).optional(),
     consentGranted: z.boolean().default(false),
     prosody: ProsodyHintsSchema.optional(),
   })
