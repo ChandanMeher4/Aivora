@@ -2,6 +2,7 @@ import { Globe, Mic, Square, Upload, XCircle } from 'lucide-react';
 
 export default function ControlDock({
   isConnected,
+  requiresVerification = false,
   isRecording,
   elapsedSec,
   maxSeconds,
@@ -114,7 +115,9 @@ export default function ControlDock({
           />
           <span>
             {!isConnected
-              ? 'Backend offline — you can still run interactive demos.'
+              ? requiresVerification
+                ? 'Complete the verification check above to connect.'
+                : 'Backend offline — you can still run interactive demos.'
               : isRecording
               ? 'Capturing voice… click Stop when done.'
               : loading

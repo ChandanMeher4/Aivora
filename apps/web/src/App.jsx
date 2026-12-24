@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { MOOD_MAP, STAGE_DIRECTION_GESTURES } from '@aivora/shared/emotions';
+import { TURNSTILE_SITE_KEY } from './config/env.js';
 import { useAivoraSocket } from './hooks/useAivoraSocket.js';
 import { useAudioRecorder } from './hooks/useAudioRecorder.js';
 import { extractProsodyHints } from './lib/audio.js';
@@ -27,6 +28,7 @@ import AnalysisReport from './components/analytics/AnalysisReport.jsx';
 import ControlDock from './components/studio/ControlDock.jsx';
 import ConsentModal from './components/studio/ConsentModal.jsx';
 import ErrorBanner from './components/studio/ErrorBanner.jsx';
+import TurnstileWidget from './components/studio/TurnstileWidget.jsx';
 
 // Lazy-load 3D avatar bundle so landing page loads fast
 const CinemaAvatar = lazy(() => import('./components/avatar/CinemaAvatar.jsx'));
@@ -45,6 +47,8 @@ export default function App() {
   const [originalAudioUrl, setOriginalAudioUrl] = useState(null);
   const [enhancedAudioUrl, setEnhancedAudioUrl] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const avatarRef = useRef(null);
   const latestAudioRef = useRef(null); // { float32, sampleRate, timestamps }
@@ -114,11 +118,18 @@ export default function App() {
     [replaceEnhancedUrl],
   );
 
+  const handleVerificationExpired = useCallback(() => {
+    setTurnstileToken('');
+    setTurnstileResetKey((k) => k + 1);
+  }, []);
+
   const socket = useAivoraSocket({
     onTranscript: setTranscript,
     onDirectorResult: handleDirectorResult,
     onAudioReady: handleAudioReady,
     onError: setErrorMsg,
+    turnstileToken,
+    onVerificationExpired: handleVerificationExpired,
   });
 
   const submitAudio = useCallback(
@@ -521,10 +532,28 @@ export default function App() {
               </section>
             </div>
 
+            {/* Bot Verification (only shown when API enables Turnstile) */}
+            {!isFullscreen && socket.capabilities.requiresTicket && !socket.isConnected && (
+              TURNSTILE_SITE_KEY ? (
+                <TurnstileWidget
+                  siteKey={TURNSTILE_SITE_KEY}
+                  resetKey={turnstileResetKey}
+                  onVerify={setTurnstileToken}
+                  onExpire={handleVerificationExpired}
+                  onError={setErrorMsg}
+                />
+              ) : (
+                <div className="glass-panel rounded-2xl p-4 max-w-md w-full mx-auto text-center text-xs text-amber-300 border border-amber-500/30">
+                  Live API requires Cloudflare Turnstile verification, but <code>VITE_TURNSTILE_SITE_KEY</code> is not configured on this frontend.
+                </div>
+              )
+            )}
+
             {/* Control Dock */}
             {!isFullscreen && (
               <ControlDock
                 isConnected={socket.isConnected}
+                requiresVerification={socket.capabilities.requiresTicket && !socket.isConnected}
                 isRecording={recorder.isRecording}
                 elapsedSec={recorder.elapsedSec}
                 maxSeconds={socket.capabilities.maxAudioSeconds || 60}

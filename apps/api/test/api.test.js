@@ -5,6 +5,7 @@ import { ConcurrencySemaphore, SlidingWindowLimiter } from '../src/middleware/ra
 import { ERROR_CODES, WS_EVENTS } from '@aivora/shared/protocol';
 import { runPipeline } from '../src/pipeline/runPipeline.js';
 import { AppError } from '../src/utils/errors.js';
+import { createWsTicket, verifyWsTicket } from '../src/routes/session.js';
 
 test('sniffAudioFormat identifies supported audio headers and rejects junk', () => {
   const wav = Buffer.alloc(32);
@@ -126,4 +127,18 @@ test('runPipeline rejects empty transcript and requires consent for voice clonin
       }),
     (err) => err instanceof AppError && err.code === ERROR_CODES.CONSENT_REQUIRED,
   );
+});
+
+test('createWsTicket and verifyWsTicket enforce signature and expiration', () => {
+  const secret = 'test-hmac-secret-12345';
+  const validTicket = createWsTicket(60, secret);
+  assert.ok(validTicket && validTicket.includes('.'));
+  assert.equal(verifyWsTicket(validTicket, { secret, requireTicket: true }), true);
+  assert.equal(verifyWsTicket(validTicket, { secret: 'wrong-secret', requireTicket: true }), false);
+  assert.equal(verifyWsTicket(`${validTicket}x`, { secret, requireTicket: true }), false);
+
+  const expiredTicket = createWsTicket(-10, secret);
+  assert.equal(verifyWsTicket(expiredTicket, { secret, requireTicket: true }), false);
+  assert.equal(verifyWsTicket(null, { secret, requireTicket: true }), false);
+  assert.equal(verifyWsTicket(null, { secret, requireTicket: false }), true);
 });

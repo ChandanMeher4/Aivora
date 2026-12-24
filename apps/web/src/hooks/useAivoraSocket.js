@@ -3,10 +3,18 @@ import { AUDIO_SAMPLE_RATE, WS_EVENTS, decodePcmFrame } from '@aivora/shared/pro
 import { getApiBaseUrl, getWsUrl } from '../config/env.js';
 import { mergePcmChunksToInt16, pcmInt16ToNormalizedFloat32, float32ToWav } from '../lib/audio.js';
 
-export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, onError, turnstileToken }) {
+export function useAivoraSocket({
+  onDirectorResult,
+  onAudioReady,
+  onTranscript,
+  onError,
+  turnstileToken,
+  onVerificationExpired,
+}) {
   const [isConnected, setIsConnected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState('Standby');
+  const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [capabilities, setCapabilities] = useState({
     cloudTtsConfigured: true,
     sttConfigured: true,
@@ -26,12 +34,13 @@ export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, 
   const reconnectTimerRef = useRef(null);
   const pingIntervalRef = useRef(null);
   const retryAttemptRef = useRef(0);
+  const consumedTokenRef = useRef(null);
 
   // Store latest callbacks in refs so the WS connection never reconnects on re-render
-  const callbacksRef = useRef({ onDirectorResult, onAudioReady, onTranscript, onError });
+  const callbacksRef = useRef({ onDirectorResult, onAudioReady, onTranscript, onError, onVerificationExpired });
   useEffect(() => {
-    callbacksRef.current = { onDirectorResult, onAudioReady, onTranscript, onError };
-  }, [onDirectorResult, onAudioReady, onTranscript, onError]);
+    callbacksRef.current = { onDirectorResult, onAudioReady, onTranscript, onError, onVerificationExpired };
+  }, [onDirectorResult, onAudioReady, onTranscript, onError, onVerificationExpired]);
 
   useEffect(() => {
     let active = true;
@@ -40,13 +49,17 @@ export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, 
       .then((data) => {
         if (active && data) setCapabilities(data);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCapabilitiesLoaded(true);
+      });
     return () => {
       active = false;
     };
   }, []);
 
   useEffect(() => {
+    if (!capabilitiesLoaded) return undefined;
     unmountedRef.current = false;
 
     const clearTimers = () => {
@@ -65,7 +78,11 @@ export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, 
       clearTimers();
 
       let ticket = null;
-      if (capabilities.requiresTicket && turnstileToken) {
+      if (capabilities.requiresTicket) {
+        if (!turnstileToken || consumedTokenRef.current === turnstileToken) {
+          return; // Wait for a fresh Turnstile token before connecting
+        }
+        consumedTokenRef.current = turnstileToken;
         try {
           const res = await fetch(`${getApiBaseUrl()}/api/session`, {
             method: 'POST',
@@ -73,16 +90,18 @@ export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, 
             body: JSON.stringify({ turnstileToken }),
           });
           if (!res.ok) {
-            callbacksRef.current.onError?.('Verification failed. Please refresh and try again.');
+            const errData = await res.json().catch(() => null);
+            callbacksRef.current.onError?.(errData?.error || 'Verification failed. Please complete the check again.');
+            callbacksRef.current.onVerificationExpired?.();
             return;
           }
           const data = await res.json();
           ticket = data.ticket;
         } catch {
-          // Retry with backoff below
+          callbacksRef.current.onError?.('Could not reach verification server. Please retry.');
+          callbacksRef.current.onVerificationExpired?.();
+          return;
         }
-      } else if (capabilities.requiresTicket && !turnstileToken) {
-        return; // Wait until user completes verification
       }
 
       if (unmountedRef.current) return;
@@ -196,6 +215,12 @@ export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, 
         setLoading(false);
         if (unmountedRef.current) return;
 
+        // Turnstile tokens are single-use; ask for a fresh check before reconnecting
+        if (capabilities.requiresTicket) {
+          callbacksRef.current.onVerificationExpired?.();
+          return;
+        }
+
         const attempt = retryAttemptRef.current++;
         const delay = Math.min(30_000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 400);
         reconnectTimerRef.current = setTimeout(connect, delay);
@@ -214,7 +239,7 @@ export function useAivoraSocket({ onDirectorResult, onAudioReady, onTranscript, 
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [capabilities.requiresTicket, turnstileToken]);
+  }, [capabilitiesLoaded, capabilities.requiresTicket, turnstileToken]);
 
   const sendAudio = useCallback(async (blobOrFile, { useVoiceClone, language, consentGranted, prosody }) => {
     const ws = socketRef.current;
