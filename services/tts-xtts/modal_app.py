@@ -14,8 +14,6 @@ Optional upgrade (if you later add a card on Modal): change `cpu=4.0, memory=819
 on `XTTSWorker` to `gpu="T4"` for ~2-4 s warm inference.
 """
 
-from __future__ import annotations
-
 import hmac
 import os
 import subprocess
