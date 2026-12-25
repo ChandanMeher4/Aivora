@@ -48,8 +48,7 @@ gpu_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "libsndfile1")
     .pip_install(
-        "coqui-tts>=0.26,<0.28",
-        "transformers>=4.43,<=4.46.2",
+        "coqui-tts==0.26.2",
         "torch>=2.4,<2.7",
         "torchaudio>=2.4,<2.7",
         "soundfile>=0.12,<1.0",
