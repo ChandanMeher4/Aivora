@@ -12,13 +12,15 @@ let healthCache = { checkedAt: 0, healthy: false };
 export async function checkXttsHealth({ force = false } = {}) {
   if (!config.xtts.enabled) return false;
   const now = Date.now();
-  if (!force && now - healthCache.checkedAt < 15_000) {
+  const ttlMs = healthCache.healthy ? 60_000 : 5_000;
+  if (!force && now - healthCache.checkedAt < ttlMs) {
     return healthCache.healthy;
   }
 
   try {
     const res = await fetch(`${config.xtts.url}/health`, {
-      signal: AbortSignal.timeout(2_500),
+      // Allow enough time for a serverless CPU gateway to wake from scale-to-zero.
+      signal: AbortSignal.timeout(6_000),
       headers: config.xtts.internalToken ? { 'X-Internal-Token': config.xtts.internalToken } : {},
     });
     const data = res.ok ? await res.json().catch(() => null) : null;
