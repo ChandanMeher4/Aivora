@@ -29,6 +29,7 @@ export default function PerformanceStage({
   activeVad,
   isFullscreen,
   onToggleFullscreen,
+  onAvatarReady,
   onAvatarError,
   onExportJson,
   enhancedAudioUrl,
@@ -36,6 +37,8 @@ export default function PerformanceStage({
   enhancedDurationSec,
   enhancedAudioRef,
   playbackTime,
+  isPlaying = false,
+  liveAmplitude = 0,
   onPlaybackTimeUpdate,
   onPlaybackStateChange,
   onReplayAvatar,
@@ -167,11 +170,19 @@ export default function PerformanceStage({
             <Suspense
               fallback={
                 <div className="w-full h-full flex items-center justify-center">
-                  <FallbackFace vad={activeVad} emotion={currentEmotion} variant="stage" size={230} />
+                  <FallbackFace
+                    vad={activeVad}
+                    emotion={currentEmotion}
+                    isPlaying={isPlaying}
+                    liveAmplitude={liveAmplitude}
+                    playbackTime={playbackTime}
+                    variant="stage"
+                    size={220}
+                  />
                 </div>
               }
             >
-              <CinemaAvatar ref={avatarRef} onLoadError={onAvatarError} />
+              <CinemaAvatar ref={avatarRef} onReady={onAvatarReady} onLoadError={onAvatarError} />
             </Suspense>
           </AvatarErrorBoundary>
         ) : (
@@ -180,6 +191,9 @@ export default function PerformanceStage({
               vad={activeVad}
               emotion={currentEmotion}
               loading={loading}
+              isPlaying={isPlaying}
+              liveAmplitude={liveAmplitude}
+              playbackTime={playbackTime}
               variant="stage"
               size={isFullscreen ? 320 : 230}
             />

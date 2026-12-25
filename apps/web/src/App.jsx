@@ -47,6 +47,7 @@ export default function App() {
   const [enhancedTimestamps, setEnhancedTimestamps] = useState(null);
   const [demoVoiceName, setDemoVoiceName] = useState('');
   const [playbackTime, setPlaybackTime] = useState(0);
+  const [liveAmplitude, setLiveAmplitude] = useState(0);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
 
   const [takes, setTakes] = useState([]);
@@ -59,15 +60,13 @@ export default function App() {
 
   const avatarRef = useRef(null);
   const enhancedAudioRef = useRef(null);
-  const latestAudioRef = useRef(null); // { float32, sampleRate, timestamps, durationSec, peaks, wavUrl }
   const resultRef = useRef(null);
   const transcriptRef = useRef('');
   const origAudioDraftRef = useRef({ url: null, peaks: [], durationSec: 0, meta: null });
   const blobUrlsRef = useRef(new Set());
   const takeCounterRef = useRef(0);
   const loadedDemoPathRef = useRef(null);
-  const speakingTimerRef = useRef(null);
-  const demoAudioCacheRef = useRef(new Map());
+  const autoPlayPendingRef = useRef(false);
 
   useEffect(() => {
     resultRef.current = result;
@@ -86,37 +85,74 @@ export default function App() {
   useEffect(() => {
     const urls = blobUrlsRef.current;
     return () => {
-      if (speakingTimerRef.current) clearInterval(speakingTimerRef.current);
       urls.forEach((u) => URL.revokeObjectURL(u));
       urls.clear();
     };
   }, []);
 
-  // Track elapsed avatar speech playback for timeline & synchronized word highlight
-  const clearSpeakingTimer = useCallback(() => {
-    if (speakingTimerRef.current) {
-      clearInterval(speakingTimerRef.current);
-      speakingTimerRef.current = null;
+  // Re-compile Oculus visemes whenever the script/duration/timestamps/avatar mode change
+  useEffect(() => {
+    if (result?.enhanced_text && enhancedDurationSec > 0) {
+      avatarRef.current?.prepareLipSync?.(result.enhanced_text, enhancedDurationSec, enhancedTimestamps);
+    } else {
+      avatarRef.current?.prepareLipSync?.('', 0, null);
     }
-  }, []);
+  }, [result, enhancedDurationSec, enhancedTimestamps, avatarMode]);
 
-  const startAvatarClock = useCallback(
-    (durationSec) => {
-      clearSpeakingTimer();
-      const startedAt = performance.now();
-      setPlaybackTime(0);
-      speakingTimerRef.current = setInterval(() => {
-        const elapsed = (performance.now() - startedAt) / 1000;
-        if (elapsed >= durationSec) {
-          setPlaybackTime(durationSec);
-          clearSpeakingTimer();
-        } else {
-          setPlaybackTime(elapsed);
-        }
-      }, 60);
-    },
-    [clearSpeakingTimer],
-  );
+  // Single 60fps rAF sync loop driven directly by the <audio> element's currentTime:
+  // updates stage timeline, word highlight, 2D Acoustic Aperture waves, AND 3D TalkingHead lip-sync.
+  useEffect(() => {
+    const avatar = avatarRef.current;
+    if (!isAudioPlaying) {
+      avatar?.syncAtTime?.(0, false, 0);
+      return undefined;
+    }
+
+    avatar?.speakWithHandsOnce?.();
+    let rafId = 0;
+
+    const samplePeak = (timeSec) => {
+      if (!enhancedPeaks.length || enhancedDurationSec <= 0) return 0;
+      const ratio = Math.max(0, Math.min(1, timeSec / enhancedDurationSec));
+      const fIdx = ratio * (enhancedPeaks.length - 1);
+      const lo = Math.floor(fIdx);
+      const hi = Math.min(enhancedPeaks.length - 1, lo + 1);
+      const frac = fIdx - lo;
+      return enhancedPeaks[lo] * (1 - frac) + enhancedPeaks[hi] * frac;
+    };
+
+    const tick = () => {
+      const el = enhancedAudioRef.current;
+      if (el && !el.paused && !el.ended) {
+        const t = el.currentTime;
+        const amp = samplePeak(t);
+        setPlaybackTime(t);
+        setLiveAmplitude(amp);
+        avatar?.syncAtTime?.(t, true, amp);
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setLiveAmplitude(0);
+        avatar?.syncAtTime?.(0, false, 0);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      avatar?.syncAtTime?.(0, false, 0);
+    };
+  }, [isAudioPlaying, enhancedPeaks, enhancedDurationSec]);
+
+  // Auto-play newly synthesized live recording via the unified <audio> element
+  useEffect(() => {
+    if (!enhancedAudioUrl || !autoPlayPendingRef.current) return;
+    autoPlayPendingRef.current = false;
+    const el = enhancedAudioRef.current;
+    if (el) {
+      el.currentTime = 0;
+      el.play().catch(() => {});
+    }
+  }, [enhancedAudioUrl]);
 
   const applyDirectorMoodAndGestures = useCallback((data) => {
     const mood = MOOD_MAP[data?.overall_emotion] || 'neutral';
@@ -144,13 +180,14 @@ export default function App() {
       const peaks = computePeaksFromSamples(float32, 76);
       const durationSec = float32.length / sampleRate;
 
-      latestAudioRef.current = { float32, sampleRate, timestamps, durationSec, peaks, wavUrl };
+      autoPlayPendingRef.current = true;
       setDemoVoiceName('');
       setEnhancedAudioUrl(wavUrl);
       setEnhancedPeaks(peaks);
       setEnhancedDurationSec(durationSec);
       setEnhancedTimestamps(timestamps || null);
       setPlaybackTime(0);
+      setLiveAmplitude(0);
 
       const currentResult = resultRef.current;
       const draft = origAudioDraftRef.current;
@@ -172,18 +209,13 @@ export default function App() {
         enhancedAudioUrl: wavUrl,
         enhancedPeaks: peaks,
         enhancedDurationSec: durationSec,
-        audioData: { float32, sampleRate, timestamps },
+        timestamps: timestamps || null,
       };
 
       setTakes((prev) => [newTake, ...prev].slice(0, 8));
       setActiveTakeId(id);
-
-      const mood = MOOD_MAP[currentResult?.overall_emotion] || 'neutral';
-      const script = currentResult?.enhanced_text || '';
-      avatarRef.current?.speakFloat32?.(float32, sampleRate, script, mood, timestamps);
-      startAvatarClock(durationSec);
     },
-    [registerBlobUrl, startAvatarClock],
+    [registerBlobUrl],
   );
 
   const handleVerificationExpired = useCallback(() => {
@@ -202,8 +234,12 @@ export default function App() {
 
   const submitAudio = useCallback(
     async (blobOrFile, isFileUpload = false) => {
-      clearSpeakingTimer();
       avatarRef.current?.stopSpeaking?.();
+      if (enhancedAudioRef.current) {
+        enhancedAudioRef.current.pause();
+      }
+      setIsAudioPlaying(false);
+      setLiveAmplitude(0);
       setErrorMsg('');
 
       const maxBytes = socket.capabilities.maxAudioBytes || 10 * 1024 * 1024;
@@ -255,7 +291,6 @@ export default function App() {
       setEnhancedDurationSec(0);
       setEnhancedTimestamps(null);
       setPlaybackTime(0);
-      latestAudioRef.current = null;
 
       await avatarRef.current?.resumeAudioContext?.();
       await socket.sendAudio(blobOrFile, {
@@ -266,7 +301,7 @@ export default function App() {
         prosody: analyzed.prosody,
       });
     },
-    [clearSpeakingTimer, consentGranted, language, registerBlobUrl, socket, useVoiceClone, voiceId],
+    [consentGranted, language, registerBlobUrl, socket, useVoiceClone, voiceId],
   );
 
   const recorder = useAudioRecorder({
@@ -285,12 +320,13 @@ export default function App() {
   }, [recorder]);
 
   const handleClearCurrent = useCallback(() => {
-    clearSpeakingTimer();
     avatarRef.current?.stopSpeaking?.();
     if (enhancedAudioRef.current) {
       enhancedAudioRef.current.pause();
       enhancedAudioRef.current.currentTime = 0;
     }
+    setIsAudioPlaying(false);
+    setLiveAmplitude(0);
     setTranscript('');
     setResult(null);
     setActiveTakeId(null);
@@ -305,20 +341,20 @@ export default function App() {
     setEnhancedTimestamps(null);
     setPlaybackTime(0);
     setErrorMsg('');
-    latestAudioRef.current = null;
     if (route.path.startsWith('/demo/')) {
       navigate('/studio');
     }
-  }, [clearSpeakingTimer, navigate, route.path]);
+  }, [navigate, route.path]);
 
   const handleSelectDemo = useCallback(
     (demo, pushUrl = true) => {
-      clearSpeakingTimer();
       avatarRef.current?.stopSpeaking?.();
       if (enhancedAudioRef.current) {
         enhancedAudioRef.current.pause();
         enhancedAudioRef.current.currentTime = 0;
       }
+      setIsAudioPlaying(false);
+      setLiveAmplitude(0);
       setErrorMsg('');
       setActiveTakeId(null);
       setOriginalAudioUrl(null);
@@ -331,7 +367,6 @@ export default function App() {
       setEnhancedDurationSec(demo.audio?.durationSec || 0);
       setEnhancedTimestamps(demo.audio?.timestamps || null);
       setPlaybackTime(0);
-      latestAudioRef.current = null;
 
       setTranscript(demo.transcript);
       setResult(demo.result);
@@ -343,7 +378,7 @@ export default function App() {
         navigate(path);
       }
     },
-    [applyDirectorMoodAndGestures, clearSpeakingTimer, navigate],
+    [applyDirectorMoodAndGestures, navigate],
   );
 
   // Sync URL demo route -> Studio state (handles direct links & back/forward)
@@ -360,8 +395,13 @@ export default function App() {
 
   const handleSelectTake = useCallback(
     (take) => {
-      clearSpeakingTimer();
       avatarRef.current?.stopSpeaking?.();
+      if (enhancedAudioRef.current) {
+        enhancedAudioRef.current.pause();
+        enhancedAudioRef.current.currentTime = 0;
+      }
+      setIsAudioPlaying(false);
+      setLiveAmplitude(0);
       setActiveTakeId(take.id);
       setTranscript(take.transcript);
       setResult(take.result);
@@ -373,77 +413,21 @@ export default function App() {
       setEnhancedAudioUrl(take.enhancedAudioUrl);
       setEnhancedPeaks(take.enhancedPeaks);
       setEnhancedDurationSec(take.enhancedDurationSec);
-      setEnhancedTimestamps(take.audioData?.timestamps || null);
+      setEnhancedTimestamps(take.timestamps || null);
       setPlaybackTime(0);
-      latestAudioRef.current = {
-        ...take.audioData,
-        durationSec: take.enhancedDurationSec,
-        peaks: take.enhancedPeaks,
-        wavUrl: take.enhancedAudioUrl,
-      };
       applyDirectorMoodAndGestures(take.result);
     },
-    [applyDirectorMoodAndGestures, clearSpeakingTimer],
+    [applyDirectorMoodAndGestures],
   );
 
   const handleReplayAvatar = useCallback(async () => {
-    if (!result || !enhancedAudioUrl) return;
-    if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
-      enhancedAudioRef.current.pause();
-      enhancedAudioRef.current.currentTime = 0;
-    }
-
-    let audio = latestAudioRef.current;
-
-    // Lazy-decode pre-rendered demo MP3 once for synchronized TalkingHead lip-sync
-    if (!audio && result.provider === 'demo') {
-      try {
-        const cached = demoAudioCacheRef.current.get(enhancedAudioUrl);
-        if (cached) {
-          audio = cached;
-        } else {
-          const res = await fetch(enhancedAudioUrl);
-          if (!res.ok) throw new Error('Failed to load sample audio');
-          const buf = await res.arrayBuffer();
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          const ctx = new Ctx();
-          try {
-            const decoded = await ctx.decodeAudioData(buf);
-            const float32 = decoded.getChannelData(0).slice();
-            audio = {
-              float32,
-              sampleRate: decoded.sampleRate,
-              durationSec: decoded.duration,
-              timestamps: enhancedTimestamps,
-            };
-            demoAudioCacheRef.current.set(enhancedAudioUrl, audio);
-          } finally {
-            await ctx.close().catch(() => {});
-          }
-        }
-        latestAudioRef.current = audio;
-      } catch {
-        setErrorMsg('Could not decode sample audio for avatar replay.');
-        return;
-      }
-    }
-
-    if (!audio) return;
-    const mood = MOOD_MAP[result.overall_emotion] || 'neutral';
-    if (avatarMode === '3d' && avatarRef.current?.speakFloat32) {
-      await avatarRef.current.speakFloat32(
-        audio.float32,
-        audio.sampleRate,
-        result.enhanced_text || '',
-        mood,
-        audio.timestamps,
-      );
-      startAvatarClock(audio.durationSec);
-    } else if (enhancedAudioRef.current) {
-      enhancedAudioRef.current.currentTime = 0;
-      await enhancedAudioRef.current.play().catch(() => {});
-    }
-  }, [avatarMode, enhancedAudioUrl, enhancedTimestamps, result, startAvatarClock]);
+    const el = enhancedAudioRef.current;
+    if (!el || !enhancedAudioUrl || !result) return;
+    applyDirectorMoodAndGestures(result);
+    el.currentTime = 0;
+    setPlaybackTime(0);
+    await el.play().catch(() => {});
+  }, [applyDirectorMoodAndGestures, enhancedAudioUrl, result]);
 
   const handleToggleVoiceClone = useCallback(() => {
     if (!socket.capabilities.voiceCloneAvailable) return;
@@ -464,17 +448,23 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [result, transcript]);
 
+  const handleAvatarReady = useCallback(() => {
+    const cur = resultRef.current;
+    if (cur) {
+      applyDirectorMoodAndGestures(cur);
+      if (cur.enhanced_text && enhancedDurationSec > 0) {
+        avatarRef.current?.prepareLipSync?.(cur.enhanced_text, enhancedDurationSec, enhancedTimestamps);
+      }
+    }
+  }, [applyDirectorMoodAndGestures, enhancedDurationSec, enhancedTimestamps]);
+
   const handleAvatarError = useCallback(() => {
     setAvatarMode('2d');
   }, []);
 
-  const handlePlaybackTimeUpdate = useCallback(
-    (time) => {
-      if (isAudioPlaying) clearSpeakingTimer();
-      setPlaybackTime(time);
-    },
-    [clearSpeakingTimer, isAudioPlaying],
-  );
+  const handlePlaybackTimeUpdate = useCallback((time) => {
+    setPlaybackTime(time);
+  }, []);
 
   useKeyboardShortcuts({
     enabled: route.view === 'studio' && !socket.loading,
@@ -530,8 +520,9 @@ export default function App() {
         connectionState={connectionState}
         isFullscreen={isFullscreen}
         onGoHome={() => {
-          clearSpeakingTimer();
           avatarRef.current?.stopSpeaking?.();
+          setIsAudioPlaying(false);
+          setLiveAmplitude(0);
           setIsFullscreen(false);
           navigate('/');
         }}
@@ -659,6 +650,7 @@ export default function App() {
               activeVad={result?.enhanced_vad || result?.original_vad}
               isFullscreen={isFullscreen}
               onToggleFullscreen={() => setIsFullscreen((f) => !f)}
+              onAvatarReady={handleAvatarReady}
               onAvatarError={handleAvatarError}
               onExportJson={handleExportJson}
               enhancedAudioUrl={enhancedAudioUrl}
@@ -666,6 +658,8 @@ export default function App() {
               enhancedDurationSec={enhancedDurationSec}
               enhancedAudioRef={enhancedAudioRef}
               playbackTime={playbackTime}
+              isPlaying={isAudioPlaying}
+              liveAmplitude={liveAmplitude}
               onPlaybackTimeUpdate={handlePlaybackTimeUpdate}
               onPlaybackStateChange={setIsAudioPlaying}
               onReplayAvatar={handleReplayAvatar}

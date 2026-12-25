@@ -6,11 +6,6 @@ function clamp(n, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-/**
- * Generate a closed smooth polar harmonic path driven by VAD vectors.
- * Calm/low arousal produces serene circular geometry; higher arousal adds
- * crisp acoustic tension; valence tilts vertical poise; dominance scales aperture.
- */
 function buildHarmonicRingPath({
   cx,
   cy,
@@ -19,7 +14,7 @@ function buildHarmonicRingPath({
   amplitude,
   phase,
   verticalBias,
-  points = 96,
+  points = 88,
 }) {
   const coords = [];
   for (let i = 0; i < points; i++) {
@@ -46,19 +41,23 @@ function buildHarmonicRingPath({
 }
 
 /**
- * "Acoustic Aperture" — an editorial cinema instrument inspired by studio condenser
- * diaphragms and precision optical irises, visualizing Valence, Arousal & Dominance.
+ * "Acoustic Aperture" — studio condenser / optical-iris visualization driven
+ * by static VAD vectors at rest and live audio peak amplitude during playback.
  */
 export default function FallbackFace({
   vad,
   emotion = 'neutral',
   loading = false,
-  variant = 'stage', // 'stage' | 'paper'
+  isPlaying = false,
+  liveAmplitude = 0,
+  playbackTime = 0,
+  variant = 'stage',
   size = 220,
 }) {
   const v = clamp(Array.isArray(vad) ? vad[0] : vad?.valence, -1, 1);
   const a = clamp(Array.isArray(vad) ? vad[1] : vad?.arousal, -1, 1);
   const d = clamp(Array.isArray(vad) ? vad[2] : vad?.dominance, -1, 1);
+  const amp = isPlaying ? clamp(liveAmplitude, 0, 1) : 0;
 
   const isStage = variant === 'stage';
   const ink = isStage ? '#EAE3D8' : '#28241F';
@@ -66,18 +65,22 @@ export default function FallbackFace({
   const subtleFine = isStage ? 'rgba(234, 227, 216, 0.08)' : 'rgba(40, 36, 31, 0.08)';
   const terracotta = '#A96049';
   const warmTone = v >= 0 ? 'rgba(234, 227, 216, 0.12)' : 'rgba(109, 103, 95, 0.16)';
-  const accentFill = loading ? 'rgba(169, 96, 73, 0.22)' : 'rgba(169, 96, 73, 0.18)';
+  const accentFill = loading || isPlaying
+    ? `rgba(169, 96, 73, ${(0.18 + amp * 0.22).toFixed(2)})`
+    : 'rgba(169, 96, 73, 0.16)';
 
   const geometry = useMemo(() => {
-    const intensity = (a + 1) / 2; // 0 calm -> 1 intense
-    const poise = (d + 1) / 2; // 0 intimate -> 1 commanding
-    const lobes = Math.round(3 + intensity * 5); // 3 to 8 harmonics
-    const ampOuter = loading ? 1.5 : 1.5 + intensity * 10.5;
-    const ampMid = loading ? 1.0 : 1.0 + intensity * 7.5;
-    const outerRadius = 56 + poise * 22; // 56 to 78
-    const midRadius = 38 + poise * 15; // 38 to 53
-    const innerRadius = 15 + poise * 10; // 15 to 25
-    const verticalBias = -v * 6; // slight upward/downward poise
+    const intensity = (a + 1) / 2;
+    const poise = (d + 1) / 2;
+    const lobes = Math.round(3 + intensity * 5);
+    const motionPhase = isPlaying ? playbackTime * (2.6 + intensity * 2.2) : 0;
+
+    const ampOuter = loading ? 1.5 : 1.5 + intensity * 8.5 + amp * 13;
+    const ampMid = loading ? 1.0 : 1.0 + intensity * 6 + amp * 10;
+    const outerRadius = 56 + poise * 20 + amp * 10;
+    const midRadius = 38 + poise * 14 + amp * 7;
+    const innerRadius = 15 + poise * 10 + amp * 4.5;
+    const verticalBias = -v * 6;
 
     const outerPath = buildHarmonicRingPath({
       cx: 120,
@@ -85,7 +88,7 @@ export default function FallbackFace({
       baseRadius: outerRadius,
       lobes,
       amplitude: ampOuter,
-      phase: v * 1.4,
+      phase: v * 1.4 + motionPhase,
       verticalBias,
     });
     const midPath = buildHarmonicRingPath({
@@ -94,16 +97,15 @@ export default function FallbackFace({
       baseRadius: midRadius,
       lobes: Math.max(3, lobes - 1),
       amplitude: ampMid,
-      phase: -v * 1.8 + 0.9,
+      phase: -v * 1.8 + 0.9 - motionPhase * 1.15,
       verticalBias: verticalBias * 0.6,
     });
 
-    // Optical aperture tick marks (24 ticks around outer reticle)
     const ticks = Array.from({ length: 24 }, (_, i) => {
       const angle = (i / 24) * Math.PI * 2 - Math.PI / 2;
       const major = i % 6 === 0;
       const r1 = major ? 90 : 93;
-      const r2 = 98;
+      const r2 = 98 + (major ? amp * 2 : 0);
       return {
         x1: 120 + Math.cos(angle) * r1,
         y1: 112 + Math.sin(angle) * r1,
@@ -113,25 +115,24 @@ export default function FallbackFace({
       };
     });
 
-    // Radial voice bars inside core proportional to dominance & arousal
     const bars = Array.from({ length: 11 }, (_, i) => {
-      const norm = (i - 5) / 5; // -1..1
-      const env = Math.max(0.18, 1 - Math.abs(norm) * 0.72);
-      const height = Math.max(
-        4,
-        (6 + intensity * 18 + poise * 5) * env + Math.sin(i * 1.7 + v * 3) * (2 + intensity * 4),
-      );
-      return { x: 120 + norm * 22, h: Math.min(34, height) };
+      const norm = (i - 5) / 5;
+      const env = Math.max(0.2, 1 - Math.abs(norm) * 0.68);
+      const wave = isPlaying
+        ? Math.abs(Math.sin(playbackTime * 9.5 + i * 0.72)) * (6 + amp * 26)
+        : Math.sin(i * 1.7 + v * 3) * (2 + intensity * 4);
+      const height = Math.max(4, (isPlaying ? 5 + amp * 16 : 6 + intensity * 16 + poise * 5) * env + wave * env);
+      return { x: 120 + norm * 22, h: Math.min(40, height) };
     });
 
-    // VAD compass needle angle maps valence (horizontal) & arousal (vertical)
     const dotX = 120 + v * 28;
     const dotY = 112 - a * 28;
 
     return { outerPath, midPath, innerRadius, ticks, bars, dotX, dotY };
-  }, [v, a, d, loading]);
+  }, [v, a, d, loading, isPlaying, amp, playbackTime]);
 
   const fmt = (n) => (n > 0 ? `+${n.toFixed(2)}` : n.toFixed(2));
+  const transitionStyle = isPlaying ? undefined : { transition: 'd 380ms cubic-bezier(0.22, 1, 0.36, 1)' };
 
   return (
     <div
@@ -146,15 +147,12 @@ export default function FallbackFace({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Outer precision reticle */}
         <circle cx="120" cy="112" r="98" stroke={subtleFine} strokeWidth="0.9" />
-        <circle cx="120" cy="112" r="88" stroke={subtle} strokeWidth="0.9" strokeDasharray="2 5" />
+        <circle cx="120" cy="112" r={88 + amp * 4} stroke={subtle} strokeWidth="0.9" strokeDasharray="2 5" />
 
-        {/* Crosshair axes (V = horizontal, A = vertical) */}
         <line x1="16" y1="112" x2="224" y2="112" stroke={subtleFine} strokeWidth="0.85" />
         <line x1="120" y1="8" x2="120" y2="216" stroke={subtleFine} strokeWidth="0.85" />
 
-        {/* Optical degree ticks */}
         {geometry.ticks.map((t, i) => (
           <line
             key={i}
@@ -167,26 +165,23 @@ export default function FallbackFace({
           />
         ))}
 
-        {/* Harmonic outer contour (arousal & dominance) */}
         <path
           d={geometry.outerPath}
           fill={warmTone}
           stroke={ink}
-          strokeOpacity="0.62"
-          strokeWidth="1.2"
-          style={{ transition: 'd 420ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          strokeOpacity={isPlaying ? 0.82 : 0.62}
+          strokeWidth={isPlaying ? 1.35 : 1.2}
+          style={transitionStyle}
         />
 
-        {/* Harmonic inner contour (terracotta tension shell) */}
         <path
           d={geometry.midPath}
           fill={accentFill}
           stroke={terracotta}
-          strokeWidth="1.35"
-          style={{ transition: 'd 420ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          strokeWidth={isPlaying ? 1.55 : 1.35}
+          style={transitionStyle}
         />
 
-        {/* Core aperture ring */}
         <circle
           cx="120"
           cy="112"
@@ -195,10 +190,8 @@ export default function FallbackFace({
           stroke={ink}
           strokeOpacity="0.72"
           strokeWidth="1"
-          style={{ transition: 'r 400ms cubic-bezier(0.22, 1, 0.36, 1)' }}
         />
 
-        {/* Precision waveform bars inside core */}
         {geometry.bars.map((b, i) => (
           <line
             key={i}
@@ -206,26 +199,23 @@ export default function FallbackFace({
             y1={(112 - b.h / 2).toFixed(1)}
             x2={b.x.toFixed(1)}
             y2={(112 + b.h / 2).toFixed(1)}
-            stroke={i === 5 ? terracotta : ink}
-            strokeOpacity={i === 5 ? 0.95 : 0.55}
-            strokeWidth="1.6"
+            stroke={i === 5 || (isPlaying && amp > 0.55 && i >= 3 && i <= 7) ? terracotta : ink}
+            strokeOpacity={i === 5 ? 0.95 : 0.68}
+            strokeWidth="1.65"
             strokeLinecap="round"
           />
         ))}
 
-        {/* Subtle Valence / Arousal coordinate marker */}
         <circle
           cx={geometry.dotX.toFixed(1)}
           cy={geometry.dotY.toFixed(1)}
-          r="3.2"
+          r={3.2 + amp * 1.6}
           fill={terracotta}
           stroke={isStage ? '#191817' : '#FBF9F5'}
           strokeWidth="1.2"
-          style={{ transition: 'cx 420ms ease, cy 420ms ease' }}
         />
       </svg>
 
-      {/* Quiet monospaced VAD coordinate readout */}
       <div
         className="flex items-center gap-3 font-mono-tech text-[10px] tracking-[0.1em] uppercase"
         style={{ color: isStage ? 'rgba(234, 227, 216, 0.62)' : 'var(--ink-muted)' }}
