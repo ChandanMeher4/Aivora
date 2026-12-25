@@ -182,7 +182,7 @@ export default function PerformanceStage({
               emotion={currentEmotion}
               loading={loading}
               variant="stage"
-              size={isFullscreen ? 260 : 190}
+              size={isFullscreen ? 320 : 230}
             />
           </div>
         )}

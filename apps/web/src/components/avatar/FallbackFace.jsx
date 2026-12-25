@@ -1,157 +1,241 @@
+import { useMemo } from 'react';
+
+function clamp(n, min, max) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(min, Math.min(max, v));
+}
+
 /**
- * Clean, minimal expressive face driven mathematically by VAD vectors.
- * Harmonized with the Editorial Cinema palette (warm parchment + espresso ink + terracotta).
+ * Generate a closed smooth polar harmonic path driven by VAD vectors.
+ * Calm/low arousal produces serene circular geometry; higher arousal adds
+ * crisp acoustic tension; valence tilts vertical poise; dominance scales aperture.
+ */
+function buildHarmonicRingPath({
+  cx,
+  cy,
+  baseRadius,
+  lobes,
+  amplitude,
+  phase,
+  verticalBias,
+  points = 96,
+}) {
+  const coords = [];
+  for (let i = 0; i < points; i++) {
+    const theta = (i / points) * Math.PI * 2;
+    const harmonic = Math.sin(theta * lobes + phase) * amplitude;
+    const overtone = Math.cos(theta * (lobes + 2) - phase * 0.7) * (amplitude * 0.34);
+    const tilt = Math.sin(theta) * verticalBias;
+    const r = baseRadius + harmonic + overtone;
+    coords.push([cx + Math.cos(theta) * r, cy + Math.sin(theta) * (r + tilt)]);
+  }
+
+  let d = `M ${coords[0][0].toFixed(2)} ${coords[0][1].toFixed(2)}`;
+  for (let i = 1; i < coords.length; i++) {
+    const prev = coords[i - 1];
+    const curr = coords[i];
+    const midX = ((prev[0] + curr[0]) / 2).toFixed(2);
+    const midY = ((prev[1] + curr[1]) / 2).toFixed(2);
+    d += ` Q ${prev[0].toFixed(2)} ${prev[1].toFixed(2)} ${midX} ${midY}`;
+  }
+  const last = coords[coords.length - 1];
+  const first = coords[0];
+  d += ` Q ${last[0].toFixed(2)} ${last[1].toFixed(2)} ${first[0].toFixed(2)} ${first[1].toFixed(2)} Z`;
+  return d;
+}
+
+/**
+ * "Acoustic Aperture" — an editorial cinema instrument inspired by studio condenser
+ * diaphragms and precision optical irises, visualizing Valence, Arousal & Dominance.
  */
 export default function FallbackFace({
   vad,
   emotion = 'neutral',
   loading = false,
   variant = 'stage', // 'stage' | 'paper'
-  size = 200,
+  size = 220,
 }) {
-  const v = Array.isArray(vad) ? Number(vad[0] ?? 0) : Number(vad?.valence ?? 0);
-  const a = Array.isArray(vad) ? Number(vad[1] ?? 0) : Number(vad?.arousal ?? 0);
-  const d = Array.isArray(vad) ? Number(vad[2] ?? 0) : Number(vad?.dominance ?? 0);
-
-  const mouthSmile = Math.max(0, v * 0.85);
-  const mouthFrown = Math.max(0, -v * 0.85);
-  const browFurrow = Math.max(0, -v * Math.max(0, a) * 0.75);
-  const browRaise = Math.max(0, a * 0.45);
-  const eyeWide = Math.max(0, a * 0.55);
-  const jawTension = Math.max(0, -d * Math.max(0, a) * 0.5);
-  const forcedSmile = a > 0.5 && v < 0 ? a * 0.4 : 0;
+  const v = clamp(Array.isArray(vad) ? vad[0] : vad?.valence, -1, 1);
+  const a = clamp(Array.isArray(vad) ? vad[1] : vad?.arousal, -1, 1);
+  const d = clamp(Array.isArray(vad) ? vad[2] : vad?.dominance, -1, 1);
 
   const isStage = variant === 'stage';
-  const faceFill = v > 0 ? '#F2E7D6' : '#E6DFD5';
-  const strokeRing = isStage ? 'rgba(244, 240, 232, 0.16)' : 'rgba(40, 36, 31, 0.14)';
-  const ink = '#28241F';
+  const ink = isStage ? '#EAE3D8' : '#28241F';
+  const subtle = isStage ? 'rgba(234, 227, 216, 0.16)' : 'rgba(40, 36, 31, 0.16)';
+  const subtleFine = isStage ? 'rgba(234, 227, 216, 0.08)' : 'rgba(40, 36, 31, 0.08)';
+  const terracotta = '#A96049';
+  const warmTone = v >= 0 ? 'rgba(234, 227, 216, 0.12)' : 'rgba(109, 103, 95, 0.16)';
+  const accentFill = loading ? 'rgba(169, 96, 73, 0.22)' : 'rgba(169, 96, 73, 0.18)';
+
+  const geometry = useMemo(() => {
+    const intensity = (a + 1) / 2; // 0 calm -> 1 intense
+    const poise = (d + 1) / 2; // 0 intimate -> 1 commanding
+    const lobes = Math.round(3 + intensity * 5); // 3 to 8 harmonics
+    const ampOuter = loading ? 1.5 : 1.5 + intensity * 10.5;
+    const ampMid = loading ? 1.0 : 1.0 + intensity * 7.5;
+    const outerRadius = 56 + poise * 22; // 56 to 78
+    const midRadius = 38 + poise * 15; // 38 to 53
+    const innerRadius = 15 + poise * 10; // 15 to 25
+    const verticalBias = -v * 6; // slight upward/downward poise
+
+    const outerPath = buildHarmonicRingPath({
+      cx: 120,
+      cy: 112,
+      baseRadius: outerRadius,
+      lobes,
+      amplitude: ampOuter,
+      phase: v * 1.4,
+      verticalBias,
+    });
+    const midPath = buildHarmonicRingPath({
+      cx: 120,
+      cy: 112,
+      baseRadius: midRadius,
+      lobes: Math.max(3, lobes - 1),
+      amplitude: ampMid,
+      phase: -v * 1.8 + 0.9,
+      verticalBias: verticalBias * 0.6,
+    });
+
+    // Optical aperture tick marks (24 ticks around outer reticle)
+    const ticks = Array.from({ length: 24 }, (_, i) => {
+      const angle = (i / 24) * Math.PI * 2 - Math.PI / 2;
+      const major = i % 6 === 0;
+      const r1 = major ? 90 : 93;
+      const r2 = 98;
+      return {
+        x1: 120 + Math.cos(angle) * r1,
+        y1: 112 + Math.sin(angle) * r1,
+        x2: 120 + Math.cos(angle) * r2,
+        y2: 112 + Math.sin(angle) * r2,
+        major,
+      };
+    });
+
+    // Radial voice bars inside core proportional to dominance & arousal
+    const bars = Array.from({ length: 11 }, (_, i) => {
+      const norm = (i - 5) / 5; // -1..1
+      const env = Math.max(0.18, 1 - Math.abs(norm) * 0.72);
+      const height = Math.max(
+        4,
+        (6 + intensity * 18 + poise * 5) * env + Math.sin(i * 1.7 + v * 3) * (2 + intensity * 4),
+      );
+      return { x: 120 + norm * 22, h: Math.min(34, height) };
+    });
+
+    // VAD compass needle angle maps valence (horizontal) & arousal (vertical)
+    const dotX = 120 + v * 28;
+    const dotY = 112 - a * 28;
+
+    return { outerPath, midPath, innerRadius, ticks, bars, dotX, dotY };
+  }, [v, a, d, loading]);
+
+  const fmt = (n) => (n > 0 ? `+${n.toFixed(2)}` : n.toFixed(2));
 
   return (
     <div
       role="img"
-      aria-label={`Expressive face showing ${emotion} emotion`}
-      className="flex items-center justify-center select-none"
+      aria-label={`Acoustic aperture visualizing ${emotion} emotion (valence ${fmt(v)}, arousal ${fmt(a)}, dominance ${fmt(d)})`}
+      className="flex flex-col items-center justify-center gap-3 select-none"
     >
       <svg
         width={size}
         height={size}
-        viewBox="0 0 160 160"
+        viewBox="0 0 240 224"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Warm minimal face sphere */}
-        <circle
-          cx="80"
-          cy="80"
-          r="68"
-          fill={faceFill}
-          stroke={strokeRing}
-          strokeWidth="1.5"
-          style={{ transition: 'fill 450ms ease' }}
-        />
-        <circle
-          cx="80"
-          cy="80"
-          r="66"
-          fill="none"
-          stroke="rgba(40, 36, 31, 0.06)"
-          strokeWidth="4"
-        />
+        {/* Outer precision reticle */}
+        <circle cx="120" cy="112" r="98" stroke={subtleFine} strokeWidth="0.9" />
+        <circle cx="120" cy="112" r="88" stroke={subtle} strokeWidth="0.9" strokeDasharray="2 5" />
 
-        {/* Left Eye */}
-        <ellipse
-          cx="55"
-          cy="66"
-          rx="8.5"
-          ry={loading ? 2.6 : 7.5 + eyeWide * 4.5}
-          fill={ink}
-          style={{ transition: 'all 320ms ease' }}
-        />
-        {!loading && <circle cx="57.6" cy="63.4" r="2.3" fill="rgba(251, 249, 245, 0.85)" />}
+        {/* Crosshair axes (V = horizontal, A = vertical) */}
+        <line x1="16" y1="112" x2="224" y2="112" stroke={subtleFine} strokeWidth="0.85" />
+        <line x1="120" y1="8" x2="120" y2="216" stroke={subtleFine} strokeWidth="0.85" />
 
-        {/* Right Eye */}
-        <ellipse
-          cx="105"
-          cy="66"
-          rx="8.5"
-          ry={loading ? 2.6 : 7.5 + eyeWide * 4.5}
-          fill={ink}
-          style={{ transition: 'all 320ms ease' }}
-        />
-        {!loading && <circle cx="107.6" cy="63.4" r="2.3" fill="rgba(251, 249, 245, 0.85)" />}
-
-        {/* Left Brow */}
-        <line
-          x1="41"
-          y1={50 - browRaise * 9}
-          x2="67"
-          y2={48 - browRaise * 7 + browFurrow * 11}
-          stroke={ink}
-          strokeWidth="4.6"
-          strokeLinecap="round"
-          style={{ transition: 'all 320ms ease' }}
-        />
-
-        {/* Right Brow */}
-        <line
-          x1="93"
-          y1={48 - browRaise * 7 + browFurrow * 11}
-          x2="119"
-          y2={50 - browRaise * 9}
-          stroke={ink}
-          strokeWidth="4.6"
-          strokeLinecap="round"
-          style={{ transition: 'all 320ms ease' }}
-        />
-
-        {/* Mouth */}
-        {mouthSmile > 0.1 || forcedSmile > 0.1 ? (
-          <path
-            d={`M 52 104 Q 80 ${104 + (mouthSmile + forcedSmile) * 26} 108 104`}
-            stroke={ink}
-            strokeWidth="4.6"
-            strokeLinecap="round"
-            fill="none"
-            style={{ transition: 'all 360ms ease' }}
-          />
-        ) : mouthFrown > 0.1 ? (
-          <path
-            d={`M 52 114 Q 80 ${114 - mouthFrown * 26} 108 114`}
-            stroke={ink}
-            strokeWidth="4.6"
-            strokeLinecap="round"
-            fill="none"
-            style={{ transition: 'all 360ms ease' }}
-          />
-        ) : (
+        {/* Optical degree ticks */}
+        {geometry.ticks.map((t, i) => (
           <line
-            x1="57"
-            y1={109 + (loading ? 4 : 0)}
-            x2="103"
-            y2={109 + (loading ? 4 : 0)}
-            stroke={ink}
-            strokeWidth="4.6"
+            key={i}
+            x1={t.x1.toFixed(1)}
+            y1={t.y1.toFixed(1)}
+            x2={t.x2.toFixed(1)}
+            y2={t.y2.toFixed(1)}
+            stroke={t.major ? terracotta : subtle}
+            strokeWidth={t.major ? 1.4 : 0.85}
+          />
+        ))}
+
+        {/* Harmonic outer contour (arousal & dominance) */}
+        <path
+          d={geometry.outerPath}
+          fill={warmTone}
+          stroke={ink}
+          strokeOpacity="0.62"
+          strokeWidth="1.2"
+          style={{ transition: 'd 420ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        />
+
+        {/* Harmonic inner contour (terracotta tension shell) */}
+        <path
+          d={geometry.midPath}
+          fill={accentFill}
+          stroke={terracotta}
+          strokeWidth="1.35"
+          style={{ transition: 'd 420ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        />
+
+        {/* Core aperture ring */}
+        <circle
+          cx="120"
+          cy="112"
+          r={geometry.innerRadius}
+          fill={isStage ? '#191817' : '#FBF9F5'}
+          stroke={ink}
+          strokeOpacity="0.72"
+          strokeWidth="1"
+          style={{ transition: 'r 400ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        />
+
+        {/* Precision waveform bars inside core */}
+        {geometry.bars.map((b, i) => (
+          <line
+            key={i}
+            x1={b.x.toFixed(1)}
+            y1={(112 - b.h / 2).toFixed(1)}
+            x2={b.x.toFixed(1)}
+            y2={(112 + b.h / 2).toFixed(1)}
+            stroke={i === 5 ? terracotta : ink}
+            strokeOpacity={i === 5 ? 0.95 : 0.55}
+            strokeWidth="1.6"
             strokeLinecap="round"
-            style={{ transition: 'all 360ms ease' }}
           />
-        )}
+        ))}
 
-        {/* Subtle terracotta chin shadow for jaw tension */}
-        {jawTension > 0.3 && (
-          <ellipse
-            cx="80"
-            cy="132"
-            rx={13 + jawTension * 8}
-            ry={3.5 + jawTension * 2}
-            fill="rgba(169, 96, 73, 0.22)"
-          />
-        )}
-
-        {/* Subtle drop for high-arousal negative/vulnerable states */}
-        {a > 0.65 && v < 0 && d < 0 && (
-          <ellipse cx="124" cy="60" rx="4.2" ry="7" fill="rgba(78, 107, 124, 0.6)" />
-        )}
+        {/* Subtle Valence / Arousal coordinate marker */}
+        <circle
+          cx={geometry.dotX.toFixed(1)}
+          cy={geometry.dotY.toFixed(1)}
+          r="3.2"
+          fill={terracotta}
+          stroke={isStage ? '#191817' : '#FBF9F5'}
+          strokeWidth="1.2"
+          style={{ transition: 'cx 420ms ease, cy 420ms ease' }}
+        />
       </svg>
+
+      {/* Quiet monospaced VAD coordinate readout */}
+      <div
+        className="flex items-center gap-3 font-mono-tech text-[10px] tracking-[0.1em] uppercase"
+        style={{ color: isStage ? 'rgba(234, 227, 216, 0.62)' : 'var(--ink-muted)' }}
+      >
+        <span>V {fmt(v)}</span>
+        <span aria-hidden="true">·</span>
+        <span>A {fmt(a)}</span>
+        <span aria-hidden="true">·</span>
+        <span>D {fmt(d)}</span>
+      </div>
     </div>
   );
 }
