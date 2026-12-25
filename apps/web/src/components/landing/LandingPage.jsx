@@ -178,7 +178,7 @@ export default function LandingPage({ onNavigate }) {
             </h2>
           </div>
           <p className="text-[13.5px] text-[var(--ink-muted)] max-w-[40ch]">
-            Pre-authored performances that open immediately in the Studio with browser speech preview — no API call required.
+            Pre-rendered Cartesia samples with real waveforms, exact word timestamps, and avatar lip-sync — no API call required.
           </p>
         </div>
 

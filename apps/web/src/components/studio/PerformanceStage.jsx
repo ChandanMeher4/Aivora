@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Download, Maximize2, Minimize2, Play, RotateCcw, Square } from 'lucide-react';
+import { Download, Maximize2, Minimize2, RotateCcw } from 'lucide-react';
 import { formatTimecode } from '../../lib/audio.js';
 import AvatarErrorBoundary from '../avatar/AvatarErrorBoundary.jsx';
 import FallbackFace from '../avatar/FallbackFace.jsx';
@@ -39,8 +39,7 @@ export default function PerformanceStage({
   onPlaybackTimeUpdate,
   onPlaybackStateChange,
   onReplayAvatar,
-  demoSpeaking,
-  onToggleDemoSpeech,
+  demoVoiceName = '',
 }) {
   const progress =
     enhancedDurationSec > 0 ? Math.max(0, Math.min(1, playbackTime / enhancedDurationSec)) : 0;
@@ -220,7 +219,7 @@ export default function PerformanceStage({
               {formatTimecode(playbackTime)}
               <span className="text-[var(--stage-muted)] mx-2">|</span>
               <span className="text-[var(--stage-muted)]">
-                {isDemo ? 'Demo preview' : hasResult ? 'Directed delivery' : 'Standby'}
+                {isDemo ? `Sample · ${demoVoiceName || 'Cartesia'}` : hasResult ? 'Directed delivery' : 'Standby'}
               </span>
             </span>
             {hasResult && (
@@ -233,7 +232,7 @@ export default function PerformanceStage({
             <div
               className="h-full transition-[width] duration-75"
               style={{
-                width: `${hasResult && !isDemo ? progress * 100 : 0}%`,
+                width: `${hasResult ? progress * 100 : 0}%`,
                 backgroundColor: 'var(--accent-terracotta)',
               }}
             />
@@ -241,76 +240,56 @@ export default function PerformanceStage({
         </div>
       </div>
 
-      {/* Directly Beneath Stage: Real Generated Audio Bar vs Honest Demo Strip */}
-      {enhancedAudioUrl && !isDemo && (
+      {/* Directly Beneath Stage: Real Generated / Pre-rendered Demo Audio Bar */}
+      {enhancedAudioUrl && (
         <div
-          className={`rounded-[8px] border px-4 py-3 flex flex-col xl:flex-row xl:items-center gap-3 ${
+          className={`rounded-[8px] border px-4 py-3 flex flex-col gap-2.5 ${
             isFullscreen
               ? 'border-white/15 bg-[var(--stage-surface)] text-[var(--stage-ink)]'
               : 'border-[var(--divider)] bg-[var(--surface-paper)]'
           }`}
         >
-          <div className="flex-1 min-w-0">
-            <AudioWaveform
-              src={enhancedAudioUrl}
-              peaks={enhancedPeaks}
-              durationSec={enhancedDurationSec}
-              externalAudioRef={enhancedAudioRef}
-              onTimeUpdate={onPlaybackTimeUpdate}
-              onPlayStateChange={onPlaybackStateChange}
-              label="Enhanced performance audio"
-            />
+          <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <AudioWaveform
+                src={enhancedAudioUrl}
+                peaks={enhancedPeaks}
+                durationSec={enhancedDurationSec}
+                externalAudioRef={enhancedAudioRef}
+                onTimeUpdate={onPlaybackTimeUpdate}
+                onPlayStateChange={onPlaybackStateChange}
+                label={isDemo ? 'Pre-rendered sample audio' : 'Enhanced performance audio'}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 xl:pl-3 xl:border-l xl:border-[var(--divider)]">
+              <button
+                type="button"
+                onClick={onReplayAvatar}
+                className="btn-secondary !min-h-[36px] !text-[12px]"
+                title="Replay audio synchronized with the avatar animation (R)"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Replay
+              </button>
+              {!isDemo && (
+                <a
+                  href={enhancedAudioUrl}
+                  download="aivora_enhanced_dialogue.wav"
+                  className="btn-secondary !min-h-[36px] !text-[12px] no-underline"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  WAV
+                </a>
+              )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 xl:pl-3 xl:border-l xl:border-[var(--divider)]">
-            <button
-              type="button"
-              onClick={onReplayAvatar}
-              className="btn-secondary !min-h-[36px] !text-[12px]"
-              title="Replay audio synchronized with the avatar animation (R)"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Replay
-            </button>
-            <a
-              href={enhancedAudioUrl}
-              download="aivora_enhanced_dialogue.wav"
-              className="btn-secondary !min-h-[36px] !text-[12px] no-underline"
-            >
-              <Download className="w-3.5 h-3.5" />
-              WAV
-            </a>
-          </div>
-        </div>
-      )}
-
-      {isDemo && hasResult && !isFullscreen && (
-        <div className="rounded-[8px] border border-[var(--divider)] bg-[var(--surface-sand)]/65 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-mono-tech text-[10.5px] uppercase tracking-[0.12em] text-[var(--state-notice)]">
-              Interactive demo preview
+          {isDemo && !isFullscreen && (
+            <p className="font-mono-tech text-[10px] uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+              Pre-rendered sample · Real Cartesia voice ({demoVoiceName}) · 0 live API calls
             </p>
-            <p className="text-[12.5px] text-[var(--ink-secondary)] mt-0.5">
-              Uses browser speech synthesis — not Cartesia audio, lip-sync WAV, or downloadable output.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onToggleDemoSpeech}
-            className="btn-secondary !min-h-[38px] !text-[12.5px] shrink-0"
-          >
-            {demoSpeaking ? (
-              <>
-                <Square className="w-3 h-3 fill-current" />
-                Stop preview
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 text-[var(--accent-terracotta)]" />
-                Play preview
-              </>
-            )}
-          </button>
+          )}
         </div>
       )}
     </section>

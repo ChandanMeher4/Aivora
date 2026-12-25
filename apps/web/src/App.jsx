@@ -23,16 +23,6 @@ import ErrorBanner from './components/studio/ErrorBanner.jsx';
 import ScriptComparison from './components/script/ScriptComparison.jsx';
 import EmotionDashboard from './components/analytics/EmotionDashboard.jsx';
 
-function stopBrowserSpeech() {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // Ignore if unsupported
-    }
-  }
-}
-
 export default function App() {
   const { route, navigate } = useAppRoute();
 
@@ -55,9 +45,9 @@ export default function App() {
   const [enhancedPeaks, setEnhancedPeaks] = useState([]);
   const [enhancedDurationSec, setEnhancedDurationSec] = useState(0);
   const [enhancedTimestamps, setEnhancedTimestamps] = useState(null);
+  const [demoVoiceName, setDemoVoiceName] = useState('');
   const [playbackTime, setPlaybackTime] = useState(0);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
-  const [demoSpeaking, setDemoSpeaking] = useState(false);
 
   const [takes, setTakes] = useState([]);
   const [takeCount, setTakeCount] = useState(0);
@@ -77,6 +67,7 @@ export default function App() {
   const takeCounterRef = useRef(0);
   const loadedDemoPathRef = useRef(null);
   const speakingTimerRef = useRef(null);
+  const demoAudioCacheRef = useRef(new Map());
 
   useEffect(() => {
     resultRef.current = result;
@@ -95,7 +86,6 @@ export default function App() {
   useEffect(() => {
     const urls = blobUrlsRef.current;
     return () => {
-      stopBrowserSpeech();
       if (speakingTimerRef.current) clearInterval(speakingTimerRef.current);
       urls.forEach((u) => URL.revokeObjectURL(u));
       urls.clear();
@@ -155,6 +145,7 @@ export default function App() {
       const durationSec = float32.length / sampleRate;
 
       latestAudioRef.current = { float32, sampleRate, timestamps, durationSec, peaks, wavUrl };
+      setDemoVoiceName('');
       setEnhancedAudioUrl(wavUrl);
       setEnhancedPeaks(peaks);
       setEnhancedDurationSec(durationSec);
@@ -211,8 +202,6 @@ export default function App() {
 
   const submitAudio = useCallback(
     async (blobOrFile, isFileUpload = false) => {
-      stopBrowserSpeech();
-      setDemoSpeaking(false);
       clearSpeakingTimer();
       avatarRef.current?.stopSpeaking?.();
       setErrorMsg('');
@@ -260,6 +249,7 @@ export default function App() {
       setOriginalPeaks(analyzed.peaks);
       setOriginalDurationSec(analyzed.durationSec);
       setUploadedFileMeta(fileMeta);
+      setDemoVoiceName('');
       setEnhancedAudioUrl(null);
       setEnhancedPeaks([]);
       setEnhancedDurationSec(0);
@@ -286,8 +276,6 @@ export default function App() {
   });
 
   const handleToggleRecord = useCallback(async () => {
-    stopBrowserSpeech();
-    setDemoSpeaking(false);
     if (recorder.isRecording) {
       recorder.stop();
     } else {
@@ -297,10 +285,12 @@ export default function App() {
   }, [recorder]);
 
   const handleClearCurrent = useCallback(() => {
-    stopBrowserSpeech();
-    setDemoSpeaking(false);
     clearSpeakingTimer();
     avatarRef.current?.stopSpeaking?.();
+    if (enhancedAudioRef.current) {
+      enhancedAudioRef.current.pause();
+      enhancedAudioRef.current.currentTime = 0;
+    }
     setTranscript('');
     setResult(null);
     setActiveTakeId(null);
@@ -308,6 +298,7 @@ export default function App() {
     setOriginalPeaks([]);
     setOriginalDurationSec(0);
     setUploadedFileMeta(null);
+    setDemoVoiceName('');
     setEnhancedAudioUrl(null);
     setEnhancedPeaks([]);
     setEnhancedDurationSec(0);
@@ -322,20 +313,23 @@ export default function App() {
 
   const handleSelectDemo = useCallback(
     (demo, pushUrl = true) => {
-      stopBrowserSpeech();
-      setDemoSpeaking(false);
       clearSpeakingTimer();
       avatarRef.current?.stopSpeaking?.();
+      if (enhancedAudioRef.current) {
+        enhancedAudioRef.current.pause();
+        enhancedAudioRef.current.currentTime = 0;
+      }
       setErrorMsg('');
       setActiveTakeId(null);
       setOriginalAudioUrl(null);
       setOriginalPeaks([]);
       setOriginalDurationSec(0);
       setUploadedFileMeta(null);
-      setEnhancedAudioUrl(null);
-      setEnhancedPeaks([]);
-      setEnhancedDurationSec(0);
-      setEnhancedTimestamps(null);
+      setDemoVoiceName(demo.audio?.voiceName || '');
+      setEnhancedAudioUrl(demo.audio?.url || null);
+      setEnhancedPeaks(demo.audio?.peaks || []);
+      setEnhancedDurationSec(demo.audio?.durationSec || 0);
+      setEnhancedTimestamps(demo.audio?.timestamps || null);
       setPlaybackTime(0);
       latestAudioRef.current = null;
 
@@ -355,7 +349,6 @@ export default function App() {
   // Sync URL demo route -> Studio state (handles direct links & back/forward)
   useEffect(() => {
     if (route.view !== 'studio') {
-      stopBrowserSpeech();
       loadedDemoPathRef.current = null;
       return;
     }
@@ -365,31 +358,8 @@ export default function App() {
     }
   }, [route, handleSelectDemo]);
 
-  const handleToggleDemoSpeech = useCallback(() => {
-    if (!result || result.provider !== 'demo') return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setErrorMsg('Browser speech preview is not supported on this device.');
-      return;
-    }
-    if (demoSpeaking) {
-      stopBrowserSpeech();
-      setDemoSpeaking(false);
-      return;
-    }
-    stopBrowserSpeech();
-    const spoken = String(result.enhanced_text || '').replace(/\[[^\]]*\]/g, '').trim();
-    const utterance = new SpeechSynthesisUtterance(spoken);
-    utterance.rate = result.overall_emotion === 'sad' ? 0.85 : 0.96;
-    utterance.onend = () => setDemoSpeaking(false);
-    utterance.onerror = () => setDemoSpeaking(false);
-    setDemoSpeaking(true);
-    window.speechSynthesis.speak(utterance);
-  }, [demoSpeaking, result]);
-
   const handleSelectTake = useCallback(
     (take) => {
-      stopBrowserSpeech();
-      setDemoSpeaking(false);
       clearSpeakingTimer();
       avatarRef.current?.stopSpeaking?.();
       setActiveTakeId(take.id);
@@ -399,6 +369,7 @@ export default function App() {
       setOriginalPeaks(take.originalPeaks);
       setOriginalDurationSec(take.originalDurationSec);
       setUploadedFileMeta(take.uploadedFileMeta);
+      setDemoVoiceName('');
       setEnhancedAudioUrl(take.enhancedAudioUrl);
       setEnhancedPeaks(take.enhancedPeaks);
       setEnhancedDurationSec(take.enhancedDurationSec);
@@ -416,22 +387,63 @@ export default function App() {
   );
 
   const handleReplayAvatar = useCallback(async () => {
-    const audio = latestAudioRef.current;
-    if (!audio || !result || result.provider === 'demo') return;
+    if (!result || !enhancedAudioUrl) return;
     if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
       enhancedAudioRef.current.pause();
       enhancedAudioRef.current.currentTime = 0;
     }
+
+    let audio = latestAudioRef.current;
+
+    // Lazy-decode pre-rendered demo MP3 once for synchronized TalkingHead lip-sync
+    if (!audio && result.provider === 'demo') {
+      try {
+        const cached = demoAudioCacheRef.current.get(enhancedAudioUrl);
+        if (cached) {
+          audio = cached;
+        } else {
+          const res = await fetch(enhancedAudioUrl);
+          if (!res.ok) throw new Error('Failed to load sample audio');
+          const buf = await res.arrayBuffer();
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new Ctx();
+          try {
+            const decoded = await ctx.decodeAudioData(buf);
+            const float32 = decoded.getChannelData(0).slice();
+            audio = {
+              float32,
+              sampleRate: decoded.sampleRate,
+              durationSec: decoded.duration,
+              timestamps: enhancedTimestamps,
+            };
+            demoAudioCacheRef.current.set(enhancedAudioUrl, audio);
+          } finally {
+            await ctx.close().catch(() => {});
+          }
+        }
+        latestAudioRef.current = audio;
+      } catch {
+        setErrorMsg('Could not decode sample audio for avatar replay.');
+        return;
+      }
+    }
+
+    if (!audio) return;
     const mood = MOOD_MAP[result.overall_emotion] || 'neutral';
-    await avatarRef.current?.speakFloat32?.(
-      audio.float32,
-      audio.sampleRate,
-      result.enhanced_text || '',
-      mood,
-      audio.timestamps,
-    );
-    startAvatarClock(audio.durationSec);
-  }, [result, startAvatarClock]);
+    if (avatarMode === '3d' && avatarRef.current?.speakFloat32) {
+      await avatarRef.current.speakFloat32(
+        audio.float32,
+        audio.sampleRate,
+        result.enhanced_text || '',
+        mood,
+        audio.timestamps,
+      );
+      startAvatarClock(audio.durationSec);
+    } else if (enhancedAudioRef.current) {
+      enhancedAudioRef.current.currentTime = 0;
+      await enhancedAudioRef.current.play().catch(() => {});
+    }
+  }, [avatarMode, enhancedAudioUrl, enhancedTimestamps, result, startAvatarClock]);
 
   const handleToggleVoiceClone = useCallback(() => {
     if (!socket.capabilities.voiceCloneAvailable) return;
@@ -469,7 +481,7 @@ export default function App() {
     isFullscreen,
     modalOpen: consentOpen,
     canRecord: socket.isConnected || recorder.isRecording,
-    canReplay: Boolean(enhancedAudioUrl && result && result.provider !== 'demo'),
+    canReplay: Boolean(enhancedAudioUrl && result),
     onToggleRecord: handleToggleRecord,
     onReplay: handleReplayAvatar,
     onExitFullscreen: () => setIsFullscreen(false),
@@ -478,7 +490,7 @@ export default function App() {
 
   // Synchronized spoken-word index derived from real Cartesia timestamps (or weighted fallback)
   const activeWordIndex = useMemo(() => {
-    if (!result || result.provider === 'demo' || playbackTime <= 0 || enhancedDurationSec <= 0) {
+    if (!result || playbackTime <= 0 || enhancedDurationSec <= 0) {
       return -1;
     }
     const timeline = buildLipSyncTimeline(
@@ -518,8 +530,8 @@ export default function App() {
         connectionState={connectionState}
         isFullscreen={isFullscreen}
         onGoHome={() => {
-          stopBrowserSpeech();
-          setDemoSpeaking(false);
+          clearSpeakingTimer();
+          avatarRef.current?.stopSpeaking?.();
           setIsFullscreen(false);
           navigate('/');
         }}
@@ -657,8 +669,7 @@ export default function App() {
               onPlaybackTimeUpdate={handlePlaybackTimeUpdate}
               onPlaybackStateChange={setIsAudioPlaying}
               onReplayAvatar={handleReplayAvatar}
-              demoSpeaking={demoSpeaking}
-              onToggleDemoSpeech={handleToggleDemoSpeech}
+              demoVoiceName={demoVoiceName}
             />
           </div>
 

@@ -1,6 +1,27 @@
-# AIvora — Neural Emotion Cinema Engine
+<div align="center">
+  <img src="apps/web/public/og-image.png" alt="AIvora — The art of what is left unsaid." width="100%" />
+</div>
 
-Real-time web app that listens to your voice (or uploaded audio), detects emotion and subtext using Valence–Arousal–Dominance (VAD) vectors, rewrites dialogue for expressive delivery, synthesizes speech, and performs it back on an interactive 3D avatar (with a lightweight 2D SVG fallback).
+# AIvora
+
+**The art of what is left unsaid.** A single-turn editorial voice-direction studio that listens to a spoken line, detects emotion and hidden subtext using acoustic prosody hints, rewrites the *same* line with dramatic vocal direction, and performs it back with expressive speech synthesis and a lip-synced 3D avatar.
+
+**[Open Live Studio →](https://aivora-one-psi.vercel.app)** · **[Try Hidden Subtext Demo →](https://aivora-one-psi.vercel.app/demo/hidden-subtext)**
+
+> AIvora is **not** a chatbot. It never replies as a character — it directs and re-performs your own words.
+
+---
+
+## Highlights
+
+- **Editorial Cinema Workspace** — Warm ivory (`#F4F0E8`), paper (`#FBF9F5`), espresso ink (`#28241F`), and muted terracotta (`#A96049`) framing a single deep charcoal (`#191817`) performance stage with `Newsreader`, `DM Sans`, and `IBM Plex Mono`.
+- **Single-Call Emotion & Subtext Director** — Combines transcript phrasing with browser-measured acoustic prosody (RMS energy, variance, silence ratio) via Groq Whisper Large v3 + structured LLM (`openai/gpt-oss-120b`) validated by **Zod**.
+- **Directed Script & Visual Diff** — Side-by-side original vs. directed script with inline terracotta `[stage directions]`, pacing changes, emphasis highlights, **Compare changes** diff mode, and synchronized spoken-word highlighting.
+- **6 Curated Cartesia Voices & 7 Languages** — Choose **Lauren**, **Marian**, **Tessa**, **Wendy**, **Leo**, or **Marcus** (`sonic-latest`, binary `pcm_s16le` 44.1 kHz streaming + exact word timestamps) across Auto-Detect, English, Hindi, Spanish, French, German, and Japanese.
+- **3D Avatar & Acoustic Aperture** — Lazy-loaded `@met4citizen/talkinghead` 3D avatar with moods, gestures, and timestamp-driven lip-sync, paired with a VAD-driven **Acoustic Aperture** 2D instrument fallback.
+- **Real Sample Waveforms & Session Reel** — Custom seekable waveforms for both original and synthesized audio, live 18-bar mic VU meter, drag-and-drop uploads (≤10 MiB / 60s), in-session take history (`Take 01`, `Take 02`, ...), keyboard shortcuts (`Space`, `R`, `Esc`), and WAV / JSON exports.
+- **Zero-Cost Pre-Rendered Demos** — Three pre-rendered Cartesia MP3 samples (`Hidden Subtext`, `Quiet Breakthrough`, `Last Goodbye`) with real waveforms and exact word timestamps bundled right into `apps/web/public/demos/`.
+- **Production Hardening** — Cloudflare Turnstile → HMAC-signed WebSocket tickets, `helmet`, strict HTTP/WS `Origin` allowlists, per-IP rate limits, global concurrency semaphore, magic-byte + `ffprobe` validation, `execFile` FFmpeg in isolated temp dirs, redacted `pino` logs, and optional consent-gated **XTTS v2** GPU voice cloning.
 
 ---
 
@@ -8,106 +29,68 @@ Real-time web app that listens to your voice (or uploaded audio), detects emotio
 
 ```text
 aivora/
-├── packages/shared/        # Single source of truth: WS protocol, binary framing, Zod schemas, emotions
+├── packages/shared/        # Single source of truth: WS protocol, binary framing, Zod schemas, emotions, voices
 ├── apps/
-│   ├── web/                # React 19 + Vite 8 + Tailwind v4 + bundled TalkingHead 3D avatar
-│   └── api/                # Hardened Node.js + Express 5 + WebSocket orchestrator (binary PCM streaming)
+│   ├── web/                # React 19 + Vite 8 + Tailwind v4 + TalkingHead 3D (deployed on Vercel)
+│   └── api/                # Node.js + Express 5 + WebSocket orchestrator (Docker on Render)
 ├── services/
-│   └── tts-xtts/           # Optional FastAPI/Uvicorn XTTS v2 voice-clone microservice (Docker-ready)
+│   └── tts-xtts/           # Optional FastAPI/Uvicorn XTTS v2 voice-clone worker (GPU-ready Dockerfile)
 ├── experiments/
 │   └── animation/          # Archived standalone VAD++ Python/Three.js prototype
 ├── .github/workflows/      # CI: syntax check, lint, unit tests, build, prod npm audit
-└── docker-compose.yml      # Local container orchestration (Cloud TTS default, XTTS optional)
+├── render.yaml             # Render Blueprint for apps/api
+└── docker-compose.yml      # Local container orchestration
 ```
-
-### Pipeline Flow
-
-1. **Audio Input (`apps/web`)** — Live mic recording (cross-browser MIME fallback, live VU meter, 60s cap) or file upload (≤10 MB), plus client-side acoustic prosody extraction (RMS mean/peak/variance, silence ratio).
-2. **Validation & STT (`apps/api`)** — Magic-byte audio sniffing, `ffprobe` duration check, `execFile` FFmpeg normalization in an isolated temp directory, then **Groq Whisper Large v3** transcription across 7 language modes.
-3. **Single-Call Emotion & Subtext Director (`apps/api`)** — **Groq LLM (`openai/gpt-oss-120b` by default, configurable via `LLM_MODEL`)** extracts original/enhanced VAD vectors, phrase segments, `subtext_detected` contradiction flags, expressive dialogue with `[stage directions]`, and a comparative analysis report — validated with **Zod**.
-4. **Voice Synthesis & Streaming (`apps/api` → `apps/web`)** — Streams even-byte-aligned binary `pcm_s16le` 44.1 kHz frames over WebSocket from **Cartesia Cloud TTS** (default, with word timestamps when available) or the optional **XTTS v2** worker (multipart upload, consent-gated, `X-Internal-Token` authenticated).
-5. **Performance Playback (`apps/web`)** — Gentle peak normalization (`-1 dBFS`), timestamp/syllable-weighted lip-sync on the lazy-loaded **TalkingHead** 3D avatar (or automatic 2D SVG fallback), interactive **zero-cost demo mode**, replay, WAV export, and JSON report export.
 
 ---
 
 ## Local Development
 
 ### Prerequisites
-
 - **Node.js ≥ 20** (npm ≥ 10)
 - **FFmpeg** (including `ffprobe`) on `PATH`
-- **Groq API Key** (required)
-- **Cartesia API Key** (recommended for fast cloud TTS)
-- **Python 3.10** (optional, only for local XTTS voice cloning)
-
-### Setup
+- **Groq API Key** (required) & **Cartesia API Key** (cloud TTS)
+- **Python 3.10** *(optional, only for local XTTS v2 voice cloning)*
 
 ```bash
-# 1. Install all workspace dependencies
+# 1. Install workspace dependencies
 npm install
 
 # 2. Configure API environment
 cp apps/api/.env.example apps/api/.env
-# Fill in GROQ_API_KEY and CARTESIA_API_KEY
+# Add GROQ_API_KEY and CARTESIA_API_KEY
 
-# 3. Start backend API & WebSocket server (ws://localhost:8080/ws)
+# 3. Start backend API & WebSocket server (http://localhost:8080)
 npm run dev:api
 
 # 4. In a second terminal, start frontend (http://localhost:5173)
 npm run dev:web
 ```
 
-> Vite proxies `/api` and `/ws` to `http://127.0.0.1:8080` automatically during local development. Even without the backend running, visitors can explore the **Zero-Cost Interactive Demos** right from the landing page.
+> Vite proxies `/api` and `/ws` to `http://127.0.0.1:8080` automatically during local dev.
 
-### Optional: Local XTTS v2 Voice Clone Worker
+### Verification Commands
 
 ```bash
-cd services/tts-xtts
-python -m venv .venv
-# Windows: .\.venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-# Set ENABLE_VOICE_CLONE=true in apps/api/.env (and matching XTTS_INTERNAL_TOKEN)
-uvicorn app:app --host 127.0.0.1 --port 5000 --workers 1
+npm run check:api      # Syntax-check packages/shared and apps/api
+npm run lint           # ESLint (0 errors / 0 warnings)
+npm run test           # 22 unit tests across shared, api, and web
+npm run build          # Production Vite build
+npm run audit:prod     # Security audit on production dependencies
 ```
 
 ---
 
-## Public Deployment Guide
+## Public Deployment
 
-| Component | Recommended Host | Key Env Vars |
-| :--- | :--- | :--- |
-| **`apps/web`** | Vercel / Cloudflare Pages (build `npm run build`, output `apps/web/dist`) | `VITE_API_URL`, `VITE_WS_URL`, optional `VITE_TURNSTILE_SITE_KEY`, `VITE_AVATAR_URL` |
-| **`apps/api`** | Render / Railway / Fly.io (deploy using `apps/api/Dockerfile`) | `NODE_ENV=production`, `TRUST_PROXY=1`, `ALLOWED_ORIGINS=https://your-domain.com`, `GROQ_API_KEY`, `CARTESIA_API_KEY`, optional `TURNSTILE_SECRET_KEY` & `SESSION_SECRET` |
-| **`services/tts-xtts`** *(optional)* | Modal / RunPod / GPU VM (`services/tts-xtts/Dockerfile`) | `XTTS_INTERNAL_TOKEN` (set matching value + `ENABLE_VOICE_CLONE=true` + `XTTS_SERVICE_URL` on `apps/api`) |
-
-### Security Built-In
-
-- Zero hardcoded secrets; Zod startup env validation
-- `helmet`, explicit CORS & WebSocket `Origin` allowlists
-- Optional Cloudflare Turnstile → HMAC-signed short-lived WebSocket tickets
-- Per-IP connection limits, sliding-window minute/hour quotas, global concurrency semaphore
-- WebSocket `maxPayload` cap, heartbeat/pong termination, idle timeout, backpressure protection, per-session abort/cancel
-- Magic-byte upload validation, `ffprobe` duration limits, `execFile` FFmpeg (no shell interpolation), isolated temp directories deleted in `finally`
-- Redacted structured logging via `pino`
-- Mandatory consent dialog before voice cloning
+| Service | Host | Config | Key Env Vars |
+| :--- | :--- | :--- | :--- |
+| **`apps/web`** | Vercel | [apps/web/vercel.json](apps/web/vercel.json) (Root: `apps/web`) | `VITE_API_URL`, `VITE_WS_URL`, `VITE_TURNSTILE_SITE_KEY` |
+| **`apps/api`** | Render | [render.yaml](render.yaml) + [apps/api/Dockerfile](apps/api/Dockerfile) | `ALLOWED_ORIGINS`, `GROQ_API_KEY`, `CARTESIA_API_KEY`, `TURNSTILE_SECRET_KEY`, `SESSION_SECRET`, `TRUST_PROXY=1` |
+| **`services/tts-xtts`** *(optional)* | Modal / RunPod | [services/tts-xtts/Dockerfile](services/tts-xtts/Dockerfile) | `XTTS_INTERNAL_TOKEN` (set matching value + `ENABLE_VOICE_CLONE=true` + `XTTS_SERVICE_URL` on `apps/api`) |
 
 ---
 
-## Scripts
+## License
 
-```bash
-npm run dev:api      # Start API with watch reload
-npm run dev:web      # Start Vite dev server
-npm run check:api    # Syntax-check packages/shared and apps/api
-npm run lint         # ESLint check on apps/web
-npm run test         # Run Node unit tests across workspaces
-npm run build        # Production Vite build
-npm run audit:prod   # Audit production dependencies
-```
-
----
-
-## Important Note on Legacy Git History
-
-Earlier commits prior to this restructure contained a hardcoded ElevenLabs API key and binary audio artifacts. **Rotate/revoke any previously committed keys**, and consider rewriting git history with `git filter-repo` or pushing a clean orphan branch before making this repository public.
+Built by **Chandan Meher**.
