@@ -73,7 +73,7 @@ const CinemaAvatar = forwardRef(function CinemaAvatar({ onReady, onLoadError }, 
       try {
         headRef.current?.setMood(mood || 'neutral');
       } catch {
-        // Ignore if avatar still loading
+        // Ignore if still loading
       }
     },
     playGesture: (gesture) => {
@@ -81,6 +81,13 @@ const CinemaAvatar = forwardRef(function CinemaAvatar({ onReady, onLoadError }, 
         headRef.current?.playGesture(gesture);
       } catch {
         // Ignore unsupported gesture names
+      }
+    },
+    stopSpeaking: () => {
+      try {
+        headRef.current?.stopSpeaking?.();
+      } catch {
+        // Ignore if idle
       }
     },
     resumeAudioContext: async () => {
@@ -98,6 +105,8 @@ const CinemaAvatar = forwardRef(function CinemaAvatar({ onReady, onLoadError }, 
       if (ctx.state === 'suspended') {
         await ctx.resume().catch(() => {});
       }
+
+      head.stopSpeaking?.();
 
       const audioBuffer = ctx.createBuffer(1, float32.length, sampleRate);
       audioBuffer.copyToChannel(float32, 0);
@@ -128,9 +137,9 @@ const CinemaAvatar = forwardRef(function CinemaAvatar({ onReady, onLoadError }, 
       />
       {status === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="px-4 py-2 rounded-full bg-black/60 border border-white/10 text-xs text-purple-200 backdrop-blur-md">
+          <span className="font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[var(--stage-muted)]">
             Loading 3D avatar…
-          </div>
+          </span>
         </div>
       )}
     </div>

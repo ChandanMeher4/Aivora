@@ -1,135 +1,152 @@
-import { motion } from 'framer-motion';
+/**
+ * Refined editorial line-art portrait illustration driven mathematically by VAD vectors.
+ * Renders cleanly on either the warm paper workspace or the dark charcoal stage.
+ */
+export default function FallbackFace({
+  vad,
+  emotion = 'neutral',
+  loading = false,
+  variant = 'stage', // 'stage' | 'paper'
+  size = 240,
+}) {
+  const v = Array.isArray(vad) ? Number(vad[0] ?? 0) : Number(vad?.valence ?? 0);
+  const a = Array.isArray(vad) ? Number(vad[1] ?? 0) : Number(vad?.arousal ?? 0);
+  const d = Array.isArray(vad) ? Number(vad[2] ?? 0) : Number(vad?.dominance ?? 0);
 
-export default function FallbackFace({ vad, emotion = 'neutral', loading = false, size = 160 }) {
-  const v = Array.isArray(vad) ? vad[0] ?? 0 : vad?.valence ?? 0;
-  const a = Array.isArray(vad) ? vad[1] ?? 0 : vad?.arousal ?? 0;
-  const d = Array.isArray(vad) ? vad[2] ?? 0 : vad?.dominance ?? 0;
-
-  const mouthSmile = Math.max(0, v * 0.85);
-  const mouthFrown = Math.max(0, -v * 0.85);
-  const browFurrow = Math.max(0, -v * Math.max(0, a) * 0.75);
+  const smile = Math.max(0, v * 0.85);
+  const frown = Math.max(0, -v * 0.85);
+  const browFurrow = Math.max(0, -v * Math.max(0, a) * 0.8);
   const browRaise = Math.max(0, a * 0.45);
-  const eyeWide = Math.max(0, a * 0.65);
-  const jawTension = Math.max(0, -d * Math.max(0, a) * 0.5);
-  const forcedSmile = a > 0.5 && v < 0 ? a * 0.45 : 0;
+  const eyeOpen = loading ? 1.8 : 3.2 + Math.max(0, a * 2.2) - Math.max(0, -a * 0.9);
+  const headTilt = loading ? 0 : Math.max(-3.5, Math.min(3.5, -d * 2.2 + (v < -0.3 ? -1.4 : 0)));
+  const mouthCurve = (smile - frown) * 10;
+  const mouthWidth = 13 + Math.abs(v) * 4;
+  const lipPart = a > 0.45 ? (a - 0.45) * 4.5 : 0;
 
-  const faceHue = v > 0 ? '245, 232, 220' : '218, 212, 224';
+  const isStage = variant === 'stage';
+  const stroke = isStage ? '#E9E2D7' : '#28241F';
+  const strokeMuted = isStage ? 'rgba(233, 226, 215, 0.28)' : 'rgba(40, 36, 31, 0.22)';
+  const accent = '#A96049';
+  const fillSoft = isStage ? '#262320' : '#EFEAE1';
 
   return (
-    <motion.div
+    <div
       role="img"
-      aria-label={`Expressive face showing ${emotion} emotion`}
-      initial={{ scale: 0.92, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1, y: [0, -4, 0] }}
-      transition={{
-        y: { repeat: Infinity, duration: 4, ease: 'easeInOut' },
-        scale: { type: 'spring', stiffness: 280, damping: 22 },
-      }}
-      className="flex items-center justify-center w-full h-full"
+      aria-label={`Portrait illustration interpreting ${emotion} expression`}
+      className="flex flex-col items-center justify-center select-none"
     >
-      <motion.svg
+      <svg
         width={size}
         height={size}
-        viewBox="0 0 160 160"
-        animate={loading ? { rotate: [0, -2, 2, 0] } : { rotate: 0 }}
-        transition={{ repeat: loading ? Infinity : 0, duration: 2.6, ease: 'easeInOut' }}
+        viewBox="0 0 220 220"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
       >
-        <circle
-          cx="80"
-          cy="80"
-          r="70"
-          fill={`rgb(${faceHue})`}
-          stroke="rgba(168,85,247,0.35)"
-          strokeWidth="2"
-          style={{ transition: 'fill 0.5s ease' }}
-        />
-        <circle cx="80" cy="80" r="69" fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth="6" />
+        {/* Subtle aperture frame rule */}
+        <circle cx="110" cy="108" r="88" stroke={strokeMuted} strokeWidth="0.9" />
+        <line x1="18" y1="108" x2="28" y2="108" stroke={strokeMuted} strokeWidth="0.9" />
+        <line x1="192" y1="108" x2="202" y2="108" stroke={strokeMuted} strokeWidth="0.9" />
 
-        <ellipse
-          cx="55"
-          cy="65"
-          rx="10"
-          ry={loading ? 3 : 8 + eyeWide * 5}
-          fill="#18181b"
-          style={{ transition: 'all 0.35s ease' }}
-        />
-        {!loading && <circle cx="58" cy="62" r="2.8" fill="rgba(255,255,255,0.85)" />}
-
-        <ellipse
-          cx="105"
-          cy="65"
-          rx="10"
-          ry={loading ? 3 : 8 + eyeWide * 5}
-          fill="#18181b"
-          style={{ transition: 'all 0.35s ease' }}
-        />
-        {!loading && <circle cx="108" cy="62" r="2.8" fill="rgba(255,255,255,0.85)" />}
-
-        <line
-          x1="40"
-          y1={50 - browRaise * 10}
-          x2="68"
-          y2={48 - browRaise * 8 + browFurrow * 12}
-          stroke="#18181b"
-          strokeWidth="5"
+        {/* Shoulders & neckline silhouette */}
+        <path
+          d="M52 196C58 172 78 161 95 157L110 163L125 157C142 161 162 172 168 196"
+          fill={fillSoft}
+          stroke={stroke}
+          strokeWidth="1.25"
           strokeLinecap="round"
-          style={{ transition: 'all 0.35s ease' }}
         />
-        <line
-          x1="92"
-          y1={48 - browRaise * 8 + browFurrow * 12}
-          x2="120"
-          y2={50 - browRaise * 10}
-          stroke="#18181b"
-          strokeWidth="5"
+        <path
+          d="M95 142V158M125 142V158"
+          stroke={stroke}
+          strokeWidth="1.25"
           strokeLinecap="round"
-          style={{ transition: 'all 0.35s ease' }}
         />
 
-        {mouthSmile > 0.1 || forcedSmile > 0.1 ? (
+        {/* Head group with restrained VAD tilt */}
+        <g
+          transform={`rotate(${headTilt.toFixed(2)} 110 104)`}
+          style={{ transition: 'transform 450ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        >
+          {/* Sculpted hair contour */}
           <path
-            d={`M 50 105 Q 80 ${105 + (mouthSmile + forcedSmile) * 28} 110 105`}
-            fill="none"
-            stroke="#18181b"
-            strokeWidth="5"
-            strokeLinecap="round"
-            style={{ transition: 'all 0.45s ease' }}
+            d="M66 98C64 62 84 42 110 42C136 42 156 62 154 98C154 114 149 124 145 129C144 109 144 96 142 86C134 77 120 71 108 66C97 74 84 82 78 90C76 101 76 113 75 129C71 124 66 114 66 98Z"
+            fill={fillSoft}
+            stroke={stroke}
+            strokeWidth="1.25"
+            strokeLinejoin="round"
           />
-        ) : mouthFrown > 0.1 ? (
-          <path
-            d={`M 50 115 Q 80 ${115 - mouthFrown * 28} 110 115`}
-            fill="none"
-            stroke="#18181b"
-            strokeWidth="5"
-            strokeLinecap="round"
-            style={{ transition: 'all 0.45s ease' }}
-          />
-        ) : (
-          <line
-            x1="55"
-            y1={110 + (loading ? 4 : 0)}
-            x2="105"
-            y2={110 + (loading ? 4 : 0)}
-            stroke="#18181b"
-            strokeWidth="5"
-            strokeLinecap="round"
-            style={{ transition: 'all 0.45s ease' }}
-          />
-        )}
 
-        {jawTension > 0.3 && (
-          <ellipse
-            cx="80"
-            cy="136"
-            rx={14 + jawTension * 10}
-            ry={4 + jawTension * 2}
-            fill="rgba(168,85,247,0.22)"
+          {/* Face oval */}
+          <path
+            d="M78 90C78 122 92 146 110 146C128 146 142 122 142 90C142 74 127 64 110 64C93 64 78 74 78 90Z"
+            fill={isStage ? '#191817' : '#FBF9F5'}
+            stroke={stroke}
+            strokeWidth="1.35"
           />
-        )}
-        {a > 0.65 && v < 0 && d < 0 && (
-          <ellipse cx="126" cy="58" rx="4.5" ry="7.5" fill="rgba(96,165,250,0.75)" />
-        )}
-      </motion.svg>
-    </motion.div>
+
+          {/* Subtle warm cheek tone cue */}
+          <ellipse cx="89" cy="108" rx="6.5" ry="3.2" fill={accent} fillOpacity={isStage ? 0.22 : 0.14} />
+          <ellipse cx="131" cy="108" rx="6.5" ry="3.2" fill={accent} fillOpacity={isStage ? 0.22 : 0.14} />
+
+          {/* Left eyebrow */}
+          <path
+            d={`M86 ${(87 - browRaise * 5 + browFurrow * 2).toFixed(1)} Q95 ${(84 - browRaise * 6).toFixed(1)} 103 ${(87 - browRaise * 3 + browFurrow * 5.5).toFixed(1)}`}
+            stroke={stroke}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            style={{ transition: 'd 380ms ease' }}
+          />
+
+          {/* Right eyebrow */}
+          <path
+            d={`M117 ${(87 - browRaise * 3 + browFurrow * 5.5).toFixed(1)} Q125 ${(84 - browRaise * 6).toFixed(1)} 134 ${(87 - browRaise * 5 + browFurrow * 2).toFixed(1)}`}
+            stroke={stroke}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            style={{ transition: 'd 380ms ease' }}
+          />
+
+          {/* Eyes */}
+          <ellipse cx="95" cy="96" rx="4.6" ry={eyeOpen.toFixed(2)} fill={stroke} />
+          <ellipse cx="125" cy="96" rx="4.6" ry={eyeOpen.toFixed(2)} fill={stroke} />
+          {!loading && (
+            <>
+              <circle cx="96.3" cy="94.7" r="1.1" fill={isStage ? '#191817' : '#FBF9F5'} />
+              <circle cx="126.3" cy="94.7" r="1.1" fill={isStage ? '#191817' : '#FBF9F5'} />
+            </>
+          )}
+
+          {/* Minimalist nose bridge line */}
+          <path
+            d="M110 96C109 104 108 110 106.5 113.5C108.5 115 111.5 115 113 114"
+            stroke={strokeMuted}
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* Restrained expressive mouth */}
+          <path
+            d={`M${(110 - mouthWidth).toFixed(1)} 126 Q110 ${(126 + mouthCurve).toFixed(1)} ${(110 + mouthWidth).toFixed(1)} 126`}
+            stroke={accent}
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {lipPart > 0.35 && (
+            <path
+              d={`M${(110 - mouthWidth * 0.65).toFixed(1)} ${(127.5 + lipPart * 0.3).toFixed(1)} Q110 ${(128 + mouthCurve + lipPart).toFixed(1)} ${(110 + mouthWidth * 0.65).toFixed(1)} ${(127.5 + lipPart * 0.3).toFixed(1)}`}
+              stroke={strokeMuted}
+              strokeWidth="1.1"
+              strokeLinecap="round"
+              fill="none"
+            />
+          )}
+        </g>
+
+        {/* Quiet register marks */}
+        <circle cx="110" cy="20" r="1.6" fill={accent} />
+      </svg>
+    </div>
   );
 }

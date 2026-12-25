@@ -1,42 +1,42 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Activity,
-  AlertTriangle,
-  Download,
-  FileAudio,
-  Maximize,
-  Minimize,
-  Play,
-  RotateCcw,
-  Sparkles,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MOOD_MAP, STAGE_DIRECTION_GESTURES } from '@aivora/shared/emotions';
 import { DEFAULT_VOICE_ID } from '@aivora/shared/voices';
 import { TURNSTILE_SITE_KEY } from './config/env.js';
 import { useAivoraSocket } from './hooks/useAivoraSocket.js';
 import { useAudioRecorder } from './hooks/useAudioRecorder.js';
-import { extractProsodyHints } from './lib/audio.js';
-import { DEMO_PERFORMANCES } from './lib/demos.js';
-import AmbientBackdrop from './components/layout/AmbientBackdrop.jsx';
+import { getDemoPath, useAppRoute } from './hooks/useAppRoute.js';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts.js';
+import {
+  analyzeAudioBlob,
+  computePeaksFromSamples,
+  isSupportedAudioFile,
+} from './lib/audio.js';
+import { buildLipSyncTimeline } from './lib/lipSync.js';
 import Header from './components/layout/Header.jsx';
+import Footer from './components/layout/Footer.jsx';
 import LandingPage from './components/landing/LandingPage.jsx';
-import FallbackFace from './components/avatar/FallbackFace.jsx';
-import AvatarErrorBoundary from './components/avatar/AvatarErrorBoundary.jsx';
-import EmotionBars from './components/analytics/EmotionBars.jsx';
-import SegmentComparison from './components/analytics/SegmentComparison.jsx';
-import AnalysisReport from './components/analytics/AnalysisReport.jsx';
-import ControlDock from './components/studio/ControlDock.jsx';
+import SourcePanel from './components/studio/SourcePanel.jsx';
+import PerformanceStage from './components/studio/PerformanceStage.jsx';
+import TurnstileWidget from './components/studio/TurnstileWidget.jsx';
 import ConsentModal from './components/studio/ConsentModal.jsx';
 import ErrorBanner from './components/studio/ErrorBanner.jsx';
-import TurnstileWidget from './components/studio/TurnstileWidget.jsx';
+import ScriptComparison from './components/script/ScriptComparison.jsx';
+import EmotionDashboard from './components/analytics/EmotionDashboard.jsx';
 
-// Lazy-load 3D avatar bundle so landing page loads fast
-const CinemaAvatar = lazy(() => import('./components/avatar/CinemaAvatar.jsx'));
+function stopBrowserSpeech() {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore if unsupported
+    }
+  }
+}
 
 export default function App() {
-  const [hasEntered, setHasEntered] = useState(false);
-  const [avatarMode, setAvatarMode] = useState('3d'); // '3d' | '2d'
+  const { route, navigate } = useAppRoute();
+
+  const [avatarMode, setAvatarMode] = useState('3d');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [language, setLanguage] = useState('auto');
   const [voiceId, setVoiceId] = useState(DEFAULT_VOICE_ID);
@@ -47,59 +47,92 @@ export default function App() {
   const [transcript, setTranscript] = useState('');
   const [result, setResult] = useState(null);
   const [originalAudioUrl, setOriginalAudioUrl] = useState(null);
+  const [originalPeaks, setOriginalPeaks] = useState([]);
+  const [originalDurationSec, setOriginalDurationSec] = useState(0);
+  const [uploadedFileMeta, setUploadedFileMeta] = useState(null);
+
   const [enhancedAudioUrl, setEnhancedAudioUrl] = useState(null);
+  const [enhancedPeaks, setEnhancedPeaks] = useState([]);
+  const [enhancedDurationSec, setEnhancedDurationSec] = useState(0);
+  const [enhancedTimestamps, setEnhancedTimestamps] = useState(null);
+  const [playbackTime, setPlaybackTime] = useState(0);
+  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
+  const [demoSpeaking, setDemoSpeaking] = useState(false);
+
+  const [takes, setTakes] = useState([]);
+  const [takeCount, setTakeCount] = useState(0);
+  const [activeTakeId, setActiveTakeId] = useState(null);
+
   const [errorMsg, setErrorMsg] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const avatarRef = useRef(null);
-  const latestAudioRef = useRef(null); // { float32, sampleRate, timestamps }
+  const enhancedAudioRef = useRef(null);
+  const latestAudioRef = useRef(null); // { float32, sampleRate, timestamps, durationSec, peaks, wavUrl }
   const resultRef = useRef(null);
-  const origUrlRef = useRef(null);
-  const enhUrlRef = useRef(null);
+  const transcriptRef = useRef('');
+  const origAudioDraftRef = useRef({ url: null, peaks: [], durationSec: 0, meta: null });
+  const blobUrlsRef = useRef(new Set());
+  const takeCounterRef = useRef(0);
+  const loadedDemoPathRef = useRef(null);
+  const speakingTimerRef = useRef(null);
 
   useEffect(() => {
     resultRef.current = result;
   }, [result]);
 
-  // Revoke Blob URLs cleanly on replace/unmount
-  const replaceOriginalUrl = useCallback((blob) => {
-    if (origUrlRef.current) URL.revokeObjectURL(origUrlRef.current);
-    const next = blob ? URL.createObjectURL(blob) : null;
-    origUrlRef.current = next;
-    setOriginalAudioUrl(next);
-  }, []);
+  useEffect(() => {
+    transcriptRef.current = transcript;
+  }, [transcript]);
 
-  const replaceEnhancedUrl = useCallback((blob) => {
-    if (enhUrlRef.current) URL.revokeObjectURL(enhUrlRef.current);
-    const next = blob ? URL.createObjectURL(blob) : null;
-    enhUrlRef.current = next;
-    setEnhancedAudioUrl(next);
+  const registerBlobUrl = useCallback((blob) => {
+    const url = URL.createObjectURL(blob);
+    blobUrlsRef.current.add(url);
+    return url;
   }, []);
 
   useEffect(() => {
+    const urls = blobUrlsRef.current;
     return () => {
-      if (origUrlRef.current) URL.revokeObjectURL(origUrlRef.current);
-      if (enhUrlRef.current) URL.revokeObjectURL(enhUrlRef.current);
+      stopBrowserSpeech();
+      if (speakingTimerRef.current) clearInterval(speakingTimerRef.current);
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.clear();
     };
   }, []);
 
-  // Escape exits fullscreen
-  useEffect(() => {
-    if (!isFullscreen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') setIsFullscreen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isFullscreen]);
+  // Track elapsed avatar speech playback for timeline & synchronized word highlight
+  const clearSpeakingTimer = useCallback(() => {
+    if (speakingTimerRef.current) {
+      clearInterval(speakingTimerRef.current);
+      speakingTimerRef.current = null;
+    }
+  }, []);
 
-  const handleDirectorResult = useCallback((data) => {
-    setResult(data);
-    const mood = MOOD_MAP[data.overall_emotion] || 'neutral';
+  const startAvatarClock = useCallback(
+    (durationSec) => {
+      clearSpeakingTimer();
+      const startedAt = performance.now();
+      setPlaybackTime(0);
+      speakingTimerRef.current = setInterval(() => {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        if (elapsed >= durationSec) {
+          setPlaybackTime(durationSec);
+          clearSpeakingTimer();
+        } else {
+          setPlaybackTime(elapsed);
+        }
+      }, 60);
+    },
+    [clearSpeakingTimer],
+  );
+
+  const applyDirectorMoodAndGestures = useCallback((data) => {
+    const mood = MOOD_MAP[data?.overall_emotion] || 'neutral';
     avatarRef.current?.setMood(mood);
 
-    if (Array.isArray(data.stage_directions)) {
+    if (Array.isArray(data?.stage_directions)) {
       data.stage_directions.forEach((dir) => {
         const gesture = STAGE_DIRECTION_GESTURES[dir.toLowerCase()];
         if (gesture) avatarRef.current?.playGesture(gesture);
@@ -107,17 +140,59 @@ export default function App() {
     }
   }, []);
 
+  const handleDirectorResult = useCallback(
+    (data) => {
+      setResult(data);
+      applyDirectorMoodAndGestures(data);
+    },
+    [applyDirectorMoodAndGestures],
+  );
+
   const handleAudioReady = useCallback(
     ({ float32, sampleRate, wavBlob, timestamps }) => {
-      latestAudioRef.current = { float32, sampleRate, timestamps };
-      replaceEnhancedUrl(wavBlob);
+      const wavUrl = registerBlobUrl(wavBlob);
+      const peaks = computePeaksFromSamples(float32, 76);
+      const durationSec = float32.length / sampleRate;
 
-      const current = resultRef.current;
-      const mood = MOOD_MAP[current?.overall_emotion] || 'neutral';
-      const script = current?.enhanced_text || '';
+      latestAudioRef.current = { float32, sampleRate, timestamps, durationSec, peaks, wavUrl };
+      setEnhancedAudioUrl(wavUrl);
+      setEnhancedPeaks(peaks);
+      setEnhancedDurationSec(durationSec);
+      setEnhancedTimestamps(timestamps || null);
+      setPlaybackTime(0);
+
+      const currentResult = resultRef.current;
+      const draft = origAudioDraftRef.current;
+      takeCounterRef.current += 1;
+      const nextNum = takeCounterRef.current;
+      setTakeCount(nextNum);
+      const id = `take-${nextNum}`;
+      const label = `Take ${String(nextNum).padStart(2, '0')}`;
+
+      const newTake = {
+        id,
+        label,
+        transcript: transcriptRef.current,
+        result: currentResult,
+        originalAudioUrl: draft.url,
+        originalPeaks: draft.peaks,
+        originalDurationSec: draft.durationSec,
+        uploadedFileMeta: draft.meta,
+        enhancedAudioUrl: wavUrl,
+        enhancedPeaks: peaks,
+        enhancedDurationSec: durationSec,
+        audioData: { float32, sampleRate, timestamps },
+      };
+
+      setTakes((prev) => [newTake, ...prev].slice(0, 8));
+      setActiveTakeId(id);
+
+      const mood = MOOD_MAP[currentResult?.overall_emotion] || 'neutral';
+      const script = currentResult?.enhanced_text || '';
       avatarRef.current?.speakFloat32?.(float32, sampleRate, script, mood, timestamps);
+      startAvatarClock(durationSec);
     },
-    [replaceEnhancedUrl],
+    [registerBlobUrl, startAvatarClock],
   );
 
   const handleVerificationExpired = useCallback(() => {
@@ -135,73 +210,218 @@ export default function App() {
   });
 
   const submitAudio = useCallback(
-    async (blob) => {
+    async (blobOrFile, isFileUpload = false) => {
+      stopBrowserSpeech();
+      setDemoSpeaking(false);
+      clearSpeakingTimer();
+      avatarRef.current?.stopSpeaking?.();
       setErrorMsg('');
-      setTranscript('');
-      setResult(null);
-      latestAudioRef.current = null;
-      replaceEnhancedUrl(null);
-      replaceOriginalUrl(blob);
 
-      if (blob.size > socket.capabilities.maxAudioBytes) {
+      const maxBytes = socket.capabilities.maxAudioBytes || 10 * 1024 * 1024;
+      const maxSeconds = socket.capabilities.maxAudioSeconds || 60;
+
+      if (isFileUpload && !isSupportedAudioFile(blobOrFile)) {
+        setErrorMsg('Unsupported file format. Please choose WAV, MP3, WebM, M4A, OGG, or FLAC.');
+        return;
+      }
+      if (blobOrFile.size < 512) {
+        setErrorMsg('Recording is too short. Please speak for at least a second and try again.');
+        return;
+      }
+      if (blobOrFile.size > maxBytes) {
         setErrorMsg(
-          `Audio file is too large. Max size is ${Math.round(socket.capabilities.maxAudioBytes / (1024 * 1024))} MB.`,
+          `Audio exceeds the ${Math.round(maxBytes / (1024 * 1024))} MiB limit. Please trim or compress the file.`,
         );
         return;
       }
 
+      const analyzed = await analyzeAudioBlob(blobOrFile, 64);
+      if (analyzed.durationSec > maxSeconds) {
+        setErrorMsg(`Audio is ${Math.round(analyzed.durationSec)}s long. Maximum allowed is ${maxSeconds} seconds.`);
+        return;
+      }
+
+      const origUrl = registerBlobUrl(blobOrFile);
+      const fileMeta = isFileUpload
+        ? { name: blobOrFile.name || 'uploaded-audio', size: blobOrFile.size }
+        : null;
+
+      origAudioDraftRef.current = {
+        url: origUrl,
+        peaks: analyzed.peaks,
+        durationSec: analyzed.durationSec,
+        meta: fileMeta,
+      };
+
+      setTranscript('');
+      setResult(null);
+      setActiveTakeId(null);
+      setOriginalAudioUrl(origUrl);
+      setOriginalPeaks(analyzed.peaks);
+      setOriginalDurationSec(analyzed.durationSec);
+      setUploadedFileMeta(fileMeta);
+      setEnhancedAudioUrl(null);
+      setEnhancedPeaks([]);
+      setEnhancedDurationSec(0);
+      setEnhancedTimestamps(null);
+      setPlaybackTime(0);
+      latestAudioRef.current = null;
+
       await avatarRef.current?.resumeAudioContext?.();
-      const prosody = await extractProsodyHints(blob);
-      await socket.sendAudio(blob, {
+      await socket.sendAudio(blobOrFile, {
         useVoiceClone: useVoiceClone && socket.capabilities.voiceCloneAvailable,
         language,
         voiceId,
         consentGranted,
-        prosody,
+        prosody: analyzed.prosody,
       });
     },
-    [consentGranted, language, replaceEnhancedUrl, replaceOriginalUrl, socket, useVoiceClone, voiceId],
+    [clearSpeakingTimer, consentGranted, language, registerBlobUrl, socket, useVoiceClone, voiceId],
   );
 
   const recorder = useAudioRecorder({
     maxSeconds: socket.capabilities.maxAudioSeconds || 60,
-    onComplete: submitAudio,
+    onComplete: (blob) => submitAudio(blob, false),
     onError: setErrorMsg,
   });
 
-  const handleToggleRecord = async () => {
+  const handleToggleRecord = useCallback(async () => {
+    stopBrowserSpeech();
+    setDemoSpeaking(false);
     if (recorder.isRecording) {
       recorder.stop();
     } else {
       await avatarRef.current?.resumeAudioContext?.();
       await recorder.start();
     }
-  };
+  }, [recorder]);
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    await submitAudio(file);
-  };
+  const handleClearCurrent = useCallback(() => {
+    stopBrowserSpeech();
+    setDemoSpeaking(false);
+    clearSpeakingTimer();
+    avatarRef.current?.stopSpeaking?.();
+    setTranscript('');
+    setResult(null);
+    setActiveTakeId(null);
+    setOriginalAudioUrl(null);
+    setOriginalPeaks([]);
+    setOriginalDurationSec(0);
+    setUploadedFileMeta(null);
+    setEnhancedAudioUrl(null);
+    setEnhancedPeaks([]);
+    setEnhancedDurationSec(0);
+    setEnhancedTimestamps(null);
+    setPlaybackTime(0);
+    setErrorMsg('');
+    latestAudioRef.current = null;
+    if (route.path.startsWith('/demo/')) {
+      navigate('/studio');
+    }
+  }, [clearSpeakingTimer, navigate, route.path]);
 
-  const handleToggleVoiceClone = () => {
-    if (!socket.capabilities.voiceCloneAvailable) {
-      setErrorMsg('Local XTTS voice cloning worker is offline or disabled on this deployment.');
+  const handleSelectDemo = useCallback(
+    (demo, pushUrl = true) => {
+      stopBrowserSpeech();
+      setDemoSpeaking(false);
+      clearSpeakingTimer();
+      avatarRef.current?.stopSpeaking?.();
+      setErrorMsg('');
+      setActiveTakeId(null);
+      setOriginalAudioUrl(null);
+      setOriginalPeaks([]);
+      setOriginalDurationSec(0);
+      setUploadedFileMeta(null);
+      setEnhancedAudioUrl(null);
+      setEnhancedPeaks([]);
+      setEnhancedDurationSec(0);
+      setEnhancedTimestamps(null);
+      setPlaybackTime(0);
+      latestAudioRef.current = null;
+
+      setTranscript(demo.transcript);
+      setResult(demo.result);
+      applyDirectorMoodAndGestures(demo.result);
+
+      if (pushUrl) {
+        const path = getDemoPath(demo.id);
+        loadedDemoPathRef.current = path;
+        navigate(path);
+      }
+    },
+    [applyDirectorMoodAndGestures, clearSpeakingTimer, navigate],
+  );
+
+  // Sync URL demo route -> Studio state (handles direct links & back/forward)
+  useEffect(() => {
+    if (route.view !== 'studio') {
+      stopBrowserSpeech();
+      loadedDemoPathRef.current = null;
       return;
     }
-    if (useVoiceClone) {
-      setUseVoiceClone(false);
-    } else if (consentGranted) {
-      setUseVoiceClone(true);
-    } else {
-      setConsentOpen(true);
+    if (route.demo && loadedDemoPathRef.current !== route.path) {
+      loadedDemoPathRef.current = route.path;
+      handleSelectDemo(route.demo, false);
     }
-  };
+  }, [route, handleSelectDemo]);
 
-  const handleReplay = async () => {
+  const handleToggleDemoSpeech = useCallback(() => {
+    if (!result || result.provider !== 'demo') return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setErrorMsg('Browser speech preview is not supported on this device.');
+      return;
+    }
+    if (demoSpeaking) {
+      stopBrowserSpeech();
+      setDemoSpeaking(false);
+      return;
+    }
+    stopBrowserSpeech();
+    const spoken = String(result.enhanced_text || '').replace(/\[[^\]]*\]/g, '').trim();
+    const utterance = new SpeechSynthesisUtterance(spoken);
+    utterance.rate = result.overall_emotion === 'sad' ? 0.85 : 0.96;
+    utterance.onend = () => setDemoSpeaking(false);
+    utterance.onerror = () => setDemoSpeaking(false);
+    setDemoSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  }, [demoSpeaking, result]);
+
+  const handleSelectTake = useCallback(
+    (take) => {
+      stopBrowserSpeech();
+      setDemoSpeaking(false);
+      clearSpeakingTimer();
+      avatarRef.current?.stopSpeaking?.();
+      setActiveTakeId(take.id);
+      setTranscript(take.transcript);
+      setResult(take.result);
+      setOriginalAudioUrl(take.originalAudioUrl);
+      setOriginalPeaks(take.originalPeaks);
+      setOriginalDurationSec(take.originalDurationSec);
+      setUploadedFileMeta(take.uploadedFileMeta);
+      setEnhancedAudioUrl(take.enhancedAudioUrl);
+      setEnhancedPeaks(take.enhancedPeaks);
+      setEnhancedDurationSec(take.enhancedDurationSec);
+      setEnhancedTimestamps(take.audioData?.timestamps || null);
+      setPlaybackTime(0);
+      latestAudioRef.current = {
+        ...take.audioData,
+        durationSec: take.enhancedDurationSec,
+        peaks: take.enhancedPeaks,
+        wavUrl: take.enhancedAudioUrl,
+      };
+      applyDirectorMoodAndGestures(take.result);
+    },
+    [applyDirectorMoodAndGestures, clearSpeakingTimer],
+  );
+
+  const handleReplayAvatar = useCallback(async () => {
     const audio = latestAudioRef.current;
-    if (!audio || !result) return;
+    if (!audio || !result || result.provider === 'demo') return;
+    if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+      enhancedAudioRef.current.pause();
+      enhancedAudioRef.current.currentTime = 0;
+    }
     const mood = MOOD_MAP[result.overall_emotion] || 'neutral';
     await avatarRef.current?.speakFloat32?.(
       audio.float32,
@@ -210,10 +430,18 @@ export default function App() {
       mood,
       audio.timestamps,
     );
-  };
+    startAvatarClock(audio.durationSec);
+  }, [result, startAvatarClock]);
 
-  const handleExportJson = () => {
-    if (!result) return;
+  const handleToggleVoiceClone = useCallback(() => {
+    if (!socket.capabilities.voiceCloneAvailable) return;
+    if (useVoiceClone) setUseVoiceClone(false);
+    else if (consentGranted) setUseVoiceClone(true);
+    else setConsentOpen(true);
+  }, [consentGranted, socket.capabilities.voiceCloneAvailable, useVoiceClone]);
+
+  const handleExportJson = useCallback(() => {
+    if (!result || result.provider === 'demo') return;
     const payload = { transcript, ...result };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -222,45 +450,80 @@ export default function App() {
     a.download = 'aivora_performance_report.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
-  const handleSelectDemo = (demo) => {
-    setHasEntered(true);
-    setErrorMsg('');
-    latestAudioRef.current = null;
-    replaceOriginalUrl(null);
-    replaceEnhancedUrl(null);
-    setTranscript(demo.transcript);
-    handleDirectorResult(demo.result);
-
-    // Optional lightweight browser speech preview for zero-cost demos
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const spoken = demo.result.enhanced_text.replace(/\[[^\]]*\]/g, '').trim();
-      const utterance = new SpeechSynthesisUtterance(spoken);
-      utterance.rate = demo.result.overall_emotion === 'sad' ? 0.85 : 0.98;
-      window.speechSynthesis.speak(utterance);
-    }
-  };
+  }, [result, transcript]);
 
   const handleAvatarError = useCallback(() => {
     setAvatarMode('2d');
   }, []);
 
-  const currentEmotion = result?.overall_emotion || 'neutral';
+  const handlePlaybackTimeUpdate = useCallback(
+    (time) => {
+      if (isAudioPlaying) clearSpeakingTimer();
+      setPlaybackTime(time);
+    },
+    [clearSpeakingTimer, isAudioPlaying],
+  );
+
+  useKeyboardShortcuts({
+    enabled: route.view === 'studio' && !socket.loading,
+    isFullscreen,
+    modalOpen: consentOpen,
+    canRecord: socket.isConnected || recorder.isRecording,
+    canReplay: Boolean(enhancedAudioUrl && result && result.provider !== 'demo'),
+    onToggleRecord: handleToggleRecord,
+    onReplay: handleReplayAvatar,
+    onExitFullscreen: () => setIsFullscreen(false),
+    onCloseModal: () => setConsentOpen(false),
+  });
+
+  // Synchronized spoken-word index derived from real Cartesia timestamps (or weighted fallback)
+  const activeWordIndex = useMemo(() => {
+    if (!result || result.provider === 'demo' || playbackTime <= 0 || enhancedDurationSec <= 0) {
+      return -1;
+    }
+    const timeline = buildLipSyncTimeline(
+      result.enhanced_text || '',
+      enhancedDurationSec * 1000,
+      enhancedTimestamps,
+    );
+    const ms = playbackTime * 1000;
+    for (let i = 0; i < timeline.wtimes.length; i++) {
+      const start = timeline.wtimes[i];
+      const end = start + (timeline.wdurations[i] || 180);
+      if (ms >= start && ms <= end + 40) return i;
+    }
+    return -1;
+  }, [enhancedDurationSec, enhancedTimestamps, playbackTime, result]);
+
+  const isDemo = result?.provider === 'demo';
+  const currentEmotion = result?.overall_emotion || '';
+  const requiresVerification = socket.capabilities.requiresTicket && !socket.isConnected;
+  const connectionState = socket.isConnected
+    ? 'connected'
+    : requiresVerification
+    ? 'verification'
+    : 'demo';
+
+  const activeTakeLabel = activeTakeId
+    ? `STUDIO / ${(takes.find((t) => t.id === activeTakeId)?.label || 'TAKE').toUpperCase()}`
+    : isDemo
+    ? 'STUDIO / DEMO'
+    : `STUDIO / TAKE ${String(takeCount + 1).padStart(2, '0')}`;
 
   return (
-    <div className="min-h-screen flex flex-col text-slate-100 relative">
-      <AmbientBackdrop emotion={currentEmotion} isRecording={recorder.isRecording} />
-
+    <div className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--bg-ivory)' }}>
       <Header
-        showBack={hasEntered}
-        onBack={() => {
-          setIsFullscreen(false);
-          setHasEntered(false);
-        }}
-        isConnected={socket.isConnected}
+        view={route.view}
+        takeLabel={activeTakeLabel}
+        connectionState={connectionState}
         isFullscreen={isFullscreen}
+        onGoHome={() => {
+          stopBrowserSpeech();
+          setDemoSpeaking(false);
+          setIsFullscreen(false);
+          navigate('/');
+        }}
+        onGoStudio={() => navigate('/studio')}
       />
 
       <ConsentModal
@@ -273,295 +536,86 @@ export default function App() {
         }}
       />
 
-      <AnimatePresence mode="wait">
-        {!hasEntered ? (
-          <LandingPage
-            key="landing"
-            onEnter={() => setHasEntered(true)}
-            onSelectDemo={handleSelectDemo}
-          />
-        ) : (
-          <motion.main
-            key="studio"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 pb-16 flex flex-col gap-6 z-10 flex-1"
-          >
-            <ErrorBanner message={errorMsg} onDismiss={() => setErrorMsg('')} />
+      {route.view === 'landing' ? (
+        <main className="flex-1">
+          <LandingPage onNavigate={navigate} />
+        </main>
+      ) : (
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-10 py-6 sm:py-8 flex flex-col gap-7 sm:gap-8">
+          {!isFullscreen && <ErrorBanner message={errorMsg} onDismiss={() => setErrorMsg('')} />}
 
-            {/* Subtext Contradiction Banner */}
-            <AnimatePresence>
-              {result?.subtext_detected && !socket.loading && !isFullscreen && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="mx-auto max-w-3xl w-full bg-amber-950/50 border border-amber-500/35 text-amber-100 px-5 py-3 rounded-2xl flex items-start gap-3 backdrop-blur-md"
-                >
-                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                      Subtext Detected — Tone Contradicts Literal Words
-                    </p>
-                    {result.subtext_reason && (
-                      <p className="text-xs text-amber-100/80 mt-0.5 leading-relaxed">{result.subtext_reason}</p>
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Studio Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              {/* Left Sidebar: Source & Transcript */}
-              {!isFullscreen && (
-                <aside className="lg:col-span-3 glass-panel rounded-3xl p-5 flex flex-col gap-5">
-                  <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                    <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-300">
-                      Acoustic Source
-                    </h2>
-                    <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-purple-300">
-                      {currentEmotion}
-                    </span>
-                  </div>
-
-                  <div className="glass-panel-inner rounded-2xl h-44 flex items-center justify-center">
-                    <FallbackFace
-                      vad={result?.original_vad}
-                      emotion={currentEmotion}
-                      loading={socket.loading}
-                      size={140}
-                    />
-                  </div>
-
-                  <div className="glass-panel-inner rounded-xl p-4 min-h-[5.5rem] border-l-2 border-l-purple-500/60">
-                    {socket.loading && !transcript ? (
-                      <div className="space-y-2.5">
-                        <div className="skeleton-box h-3 w-full" />
-                        <div className="skeleton-box h-3 w-3/4" />
-                      </div>
-                    ) : (
-                      <p className="text-xs text-gray-300 leading-relaxed italic">
-                        {transcript || 'Record your voice, upload a clip, or launch a demo below.'}
-                      </p>
-                    )}
-                  </div>
-
-                  {originalAudioUrl && (
-                    <div className="glass-panel-inner rounded-xl px-3 py-2 flex items-center gap-2.5">
-                      <FileAudio className="w-4 h-4 text-sky-400 shrink-0" />
-                      <audio controls src={originalAudioUrl} className="w-full custom-audio-mini" />
-                    </div>
-                  )}
-
-                  {/* Quick Demo Triggers */}
-                  <div className="pt-3 border-t border-white/10 flex flex-col gap-2">
-                    <span className="text-[10px] uppercase tracking-[0.18em] text-gray-400 font-bold flex items-center gap-1.5">
-                      <Sparkles className="w-3 h-3 text-purple-300" />
-                      Sample Performances
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {DEMO_PERFORMANCES.map((d) => (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => handleSelectDemo(d)}
-                          className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-white/5 hover:bg-purple-500/20 border border-white/10 hover:border-purple-400/40 text-gray-300 hover:text-white flex items-center gap-1 transition"
-                        >
-                          <Play className="w-2.5 h-2.5" />
-                          {d.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </aside>
-              )}
-
-              {/* Right Hero: 3D Avatar Stage */}
-              <section
-                className={`${
-                  isFullscreen
-                    ? 'fixed inset-0 z-50 bg-[#07070c]/95 backdrop-blur-xl p-4 flex flex-col'
-                    : 'lg:col-span-9 glass-panel rounded-3xl p-5 flex flex-col min-h-[520px]'
-                }`}
+          {/* Turnstile verification only inside Studio when API requires tickets */}
+          {!isFullscreen && requiresVerification && (
+            TURNSTILE_SITE_KEY ? (
+              <TurnstileWidget
+                siteKey={TURNSTILE_SITE_KEY}
+                resetKey={turnstileResetKey}
+                onVerify={setTurnstileToken}
+                onExpire={handleVerificationExpired}
+                onError={setErrorMsg}
+              />
+            ) : (
+              <div
+                className="rounded-[6px] border px-4 py-3 text-[12.5px]"
+                style={{
+                  borderColor: 'rgba(140, 108, 57, 0.35)',
+                  backgroundColor: 'rgba(140, 108, 57, 0.08)',
+                  color: 'var(--state-notice)',
+                }}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-purple-400 shadow-[0_0_10px_rgba(168,85,247,0.8)]" />
-                    <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-purple-200">
-                      Performance Stage
-                    </h2>
-                  </div>
+                Live API requires Cloudflare Turnstile verification, but <code>VITE_TURNSTILE_SITE_KEY</code> is not configured on this frontend.
+              </div>
+            )
+          )}
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    {/* 3D / 2D Toggle */}
+          {/* Session Take History Reel (appears once user records >= 2 takes) */}
+          {!isFullscreen && takes.length > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--divider)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="meta-label mr-1">Session reel</span>
+                {takes.map((t) => {
+                  const active = t.id === activeTakeId;
+                  return (
                     <button
+                      key={t.id}
                       type="button"
-                      onClick={() => setAvatarMode((m) => (m === '3d' ? '2d' : '3d'))}
-                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-gray-300 hover:text-white transition"
+                      onClick={() => handleSelectTake(t)}
+                      aria-pressed={active}
+                      className={`h-[30px] px-3 rounded-[5px] font-mono-tech text-[11px] border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--ink)] text-[var(--surface-paper)] border-[var(--ink)]'
+                          : 'bg-[var(--surface-paper)] text-[var(--ink-secondary)] border-[var(--divider)] hover:border-[var(--divider-strong)]'
+                      }`}
                     >
-                      {avatarMode === '3d' ? 'Switch to 2D' : 'Switch to 3D'}
+                      {t.label}
                     </button>
-
-                    {/* Accessible Voice Clone Switch */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                        {socket.capabilities.voiceCloneAvailable ? 'XTTS Clone' : 'Cloud Voice'}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={useVoiceClone}
-                        aria-label="Toggle local XTTS voice cloning"
-                        onClick={handleToggleVoiceClone}
-                        disabled={!socket.capabilities.voiceCloneAvailable}
-                        className={`w-9 h-5 rounded-full p-0.5 transition flex items-center ${
-                          !socket.capabilities.voiceCloneAvailable
-                            ? 'bg-white/5 border border-white/10 opacity-50 cursor-not-allowed'
-                            : useVoiceClone
-                            ? 'bg-purple-600 border border-purple-400'
-                            : 'bg-black/60 border border-white/20'
-                        }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded-full bg-white transition-transform ${
-                            useVoiceClone ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    {result && !socket.loading && (
-                      <button
-                        type="button"
-                        onClick={handleExportJson}
-                        className="text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 flex items-center gap-1.5 transition"
-                      >
-                        <Download className="w-3 h-3" />
-                        Export JSON
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setIsFullscreen((f) => !f)}
-                      aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                      className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white transition"
-                    >
-                      {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Avatar Canvas Container */}
-                <div className="relative flex-1 min-h-[360px] rounded-2xl overflow-hidden border border-white/5 bg-black/45">
-                  {avatarMode === '3d' ? (
-                    <AvatarErrorBoundary
-                      vad={result?.enhanced_vad || result?.original_vad}
-                      emotion={currentEmotion}
-                      onCrash={handleAvatarError}
-                    >
-                      <Suspense
-                        fallback={
-                          <div className="w-full h-full flex items-center justify-center">
-                            <FallbackFace vad={result?.enhanced_vad} emotion={currentEmotion} size={180} />
-                          </div>
-                        }
-                      >
-                        <CinemaAvatar ref={avatarRef} onLoadError={handleAvatarError} />
-                      </Suspense>
-                    </AvatarErrorBoundary>
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <FallbackFace
-                        vad={result?.enhanced_vad || result?.original_vad}
-                        emotion={currentEmotion}
-                        loading={socket.loading}
-                        size={230}
-                      />
-                    </div>
-                  )}
-
-                  {/* Processing Overlay */}
-                  <AnimatePresence>
-                    {socket.loading && (
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="absolute inset-0 z-20 bg-black/65 backdrop-blur-md flex flex-col items-center justify-center gap-5 p-6 text-center"
-                      >
-                        <div className="relative w-20 h-20 flex items-center justify-center">
-                          <div className="absolute inset-0 rounded-full border-4 border-purple-500/20" />
-                          <div className="absolute inset-0 rounded-full border-4 border-t-purple-400 animate-spin" />
-                          <Activity className="w-7 h-7 text-purple-300" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold uppercase tracking-[0.2em] text-purple-200">
-                            {socket.loadingStage}
-                          </p>
-                          <p className="text-[11px] text-gray-400 mt-1">Binary WebSocket stream active</p>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                {/* Output Audio Controls */}
-                {enhancedAudioUrl && (
-                  <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                    <audio controls src={enhancedAudioUrl} className="flex-1 min-w-[200px] custom-audio-mini" />
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleReplay}
-                        className="px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/35 text-xs font-bold text-indigo-200 flex items-center gap-1.5 transition"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Replay
-                      </button>
-                      <a
-                        href={enhancedAudioUrl}
-                        download="aivora_enhanced_dialogue.wav"
-                        className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-white flex items-center gap-1.5 transition"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        WAV
-                      </a>
-                    </div>
-                  </div>
-                )}
-              </section>
+                  );
+                })}
+              </div>
+              <span className="font-mono-tech text-[10px] text-[var(--ink-muted)]">
+                Stored in this browser session only
+              </span>
             </div>
+          )}
 
-            {/* Bot Verification (only shown when API enables Turnstile) */}
-            {!isFullscreen && socket.capabilities.requiresTicket && !socket.isConnected && (
-              TURNSTILE_SITE_KEY ? (
-                <TurnstileWidget
-                  siteKey={TURNSTILE_SITE_KEY}
-                  resetKey={turnstileResetKey}
-                  onVerify={setTurnstileToken}
-                  onExpire={handleVerificationExpired}
-                  onError={setErrorMsg}
-                />
-              ) : (
-                <div className="glass-panel rounded-2xl p-4 max-w-md w-full mx-auto text-center text-xs text-amber-300 border border-amber-500/30">
-                  Live API requires Cloudflare Turnstile verification, but <code>VITE_TURNSTILE_SITE_KEY</code> is not configured on this frontend.
-                </div>
-              )
-            )}
-
-            {/* Control Dock */}
+          {/* Main Workspace Grid: 340px Source Panel + Dominant Dark Stage */}
+          <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 lg:gap-8 items-start">
             {!isFullscreen && (
-              <ControlDock
+              <SourcePanel
                 isConnected={socket.isConnected}
-                requiresVerification={socket.capabilities.requiresTicket && !socket.isConnected}
+                requiresVerification={requiresVerification}
                 isRecording={recorder.isRecording}
                 elapsedSec={recorder.elapsedSec}
                 maxSeconds={socket.capabilities.maxAudioSeconds || 60}
+                maxBytes={socket.capabilities.maxAudioBytes || 10 * 1024 * 1024}
                 audioLevel={recorder.audioLevel}
                 loading={socket.loading}
+                transcript={transcript}
+                originalEmotion={currentEmotion}
+                originalAudioUrl={originalAudioUrl}
+                originalPeaks={originalPeaks}
+                originalDurationSec={originalDurationSec}
+                uploadedFileMeta={uploadedFileMeta}
                 language={language}
                 languages={socket.capabilities.languages}
                 onLanguageChange={setLanguage}
@@ -570,64 +624,73 @@ export default function App() {
                 onVoiceChange={setVoiceId}
                 useVoiceClone={useVoiceClone}
                 onToggleRecord={handleToggleRecord}
-                onFileUpload={handleFileUpload}
+                onFileSelect={(file) => submitAudio(file, true)}
+                onClearFile={handleClearCurrent}
                 onCancel={socket.cancelJob}
+                onSelectDemo={(demo) => handleSelectDemo(demo, true)}
+                isDemo={isDemo}
               />
             )}
 
-            {/* Analytics Report Dashboard */}
-            <AnimatePresence>
-              {result && !socket.loading && !isFullscreen && (
-                <motion.section
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  aria-label="Emotion analytics report"
-                  className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-col gap-6"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/10">
-                    <div className="flex items-center gap-2.5">
-                      <Activity className="w-5 h-5 text-purple-400" />
-                      <h3 className="text-sm font-bold uppercase tracking-[0.2em] text-white">
-                        Emotion Analytics Dashboard
-                      </h3>
-                    </div>
-                    {result.provider === 'demo' && (
-                      <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-200 font-bold">
-                        Interactive Demo Data
-                      </span>
-                    )}
-                  </div>
+            <PerformanceStage
+              avatarRef={avatarRef}
+              avatarMode={avatarMode}
+              onToggleAvatarMode={setAvatarMode}
+              voiceCloneAvailable={socket.capabilities.voiceCloneAvailable}
+              useVoiceClone={useVoiceClone}
+              onToggleVoiceClone={handleToggleVoiceClone}
+              hasResult={Boolean(result)}
+              isDemo={isDemo}
+              loading={socket.loading}
+              loadingStage={socket.loadingStage}
+              currentEmotion={currentEmotion || 'neutral'}
+              activeVad={result?.enhanced_vad || result?.original_vad}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={() => setIsFullscreen((f) => !f)}
+              onAvatarError={handleAvatarError}
+              onExportJson={handleExportJson}
+              enhancedAudioUrl={enhancedAudioUrl}
+              enhancedPeaks={enhancedPeaks}
+              enhancedDurationSec={enhancedDurationSec}
+              enhancedAudioRef={enhancedAudioRef}
+              playbackTime={playbackTime}
+              onPlaybackTimeUpdate={handlePlaybackTimeUpdate}
+              onPlaybackStateChange={setIsAudioPlaying}
+              onReplayAvatar={handleReplayAvatar}
+              demoSpeaking={demoSpeaking}
+              onToggleDemoSpeech={handleToggleDemoSpeech}
+            />
+          </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-                    <EmotionBars
-                      originalVad={result.original_vad}
-                      enhancedVad={result.enhanced_vad}
-                    />
-                    <AnalysisReport
-                      report={result.analysis_report}
-                      enhancedText={result.enhanced_text}
-                    />
-                  </div>
+          {/* Signature Artifact: Full-Width Directed Script Immediately Beneath Stage */}
+          {!isFullscreen && result && !socket.loading && (
+            <ScriptComparison
+              originalText={transcript}
+              directedText={result.enhanced_text}
+              subtextDetected={Boolean(result.subtext_detected)}
+              subtextReason={result.subtext_reason}
+              activeWordIndex={activeWordIndex}
+            />
+          )}
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <SegmentComparison
-                      title="Original Speech Segments"
-                      segments={result.original_segments}
-                      isAI={false}
-                    />
-                    <SegmentComparison
-                      title="AI Directed Delivery Segments"
-                      segments={result.enhanced_segments}
-                      isAI={true}
-                    />
-                  </div>
-                </motion.section>
-              )}
-            </AnimatePresence>
-          </motion.main>
-        )}
-      </AnimatePresence>
+          {/* Emotional Movement, Director Report & Phrase Segments */}
+          {!isFullscreen && result && !socket.loading && (
+            <EmotionDashboard result={result} />
+          )}
+
+          {/* Quiet Keyboard Hint Line */}
+          {!isFullscreen && (
+            <div className="pt-4 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-3 font-mono-tech text-[10.5px] text-[var(--ink-muted)]">
+              <span>Shortcuts: Space (record / stop) · R (replay performance) · Esc (exit fullscreen)</span>
+              <span>AIvora Studio · {isDemo ? 'Interactive demo' : 'Live workspace'}</span>
+            </div>
+          )}
+        </main>
+      )}
+
+      {route.view === 'studio' && !isFullscreen && (
+        <Footer onGoStudio={() => navigate('/studio')} />
+      )}
     </div>
   );
 }

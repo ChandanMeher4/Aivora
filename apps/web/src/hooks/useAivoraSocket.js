@@ -175,7 +175,7 @@ export function useAivoraSocket({
             pcmChunksRef.current = [];
             firstChunkSeenRef.current = false;
             setLoading(false);
-            setLoadingStage('Complete');
+            setLoadingStage('Performance ready');
 
             if (chunks.length === 0) {
               callbacksRef.current.onError?.('No audio was returned by the voice engine. Please retry.');

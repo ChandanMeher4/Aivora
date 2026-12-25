@@ -59,16 +59,19 @@ export default function TurnstileWidget({ siteKey, resetKey = 0, onVerify, onExp
         }
         widgetIdRef.current = turnstile.render(containerRef.current, {
           sitekey: siteKey,
-          theme: 'dark',
+          theme: 'light',
           callback: (token) => callbacksRef.current.onVerify?.(token),
           'expired-callback': () => callbacksRef.current.onExpire?.(),
-          'error-callback': () => callbacksRef.current.onError?.('Verification widget encountered an error. Please retry.'),
+          'error-callback': () =>
+            callbacksRef.current.onError?.('Security check encountered an error. Please retry.'),
         });
       })
       .catch(() => {
         if (!cancelled) {
           setLoadFailed(true);
-          callbacksRef.current.onError?.('Could not load bot verification. Disable strict blockers and refresh.');
+          callbacksRef.current.onError?.(
+            'Could not load verification. Check content blockers and refresh the page.',
+          );
         }
       });
 
@@ -96,17 +99,22 @@ export default function TurnstileWidget({ siteKey, resetKey = 0, onVerify, onExp
   }, [resetKey]);
 
   return (
-    <div className="glass-panel rounded-2xl p-4 max-w-md w-full mx-auto flex flex-col items-center gap-2.5 border border-purple-500/25">
-      <div className="flex items-center gap-2 text-xs font-semibold text-purple-200">
-        <ShieldCheck className="w-4 h-4 text-purple-400" />
-        <span>Quick human check to connect live voice API</span>
-      </div>
-      <div ref={containerRef} className="min-h-[65px] flex items-center justify-center" />
-      {loadFailed && (
-        <p className="text-[11px] text-amber-300 text-center">
-          Verification could not load. Interactive demos still work below without verification.
+    <div className="rounded-[8px] border border-[var(--divider)] bg-[var(--surface-paper)] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 text-[var(--ink)]">
+          <ShieldCheck className="w-4 h-4 text-[var(--state-connected)] shrink-0" aria-hidden="true" />
+          <p className="text-[13.5px] font-medium">Connect to the live studio</p>
+        </div>
+        <p className="text-[12.5px] text-[var(--ink-muted)] mt-0.5">
+          Complete the quick security check to process your recording. Sample performances work immediately.
         </p>
-      )}
+        {loadFailed && (
+          <p className="text-[12px] text-[var(--state-notice)] mt-1">
+            Verification could not load. Please disable strict blockers or open a demo.
+          </p>
+        )}
+      </div>
+      <div ref={containerRef} className="min-h-[65px] shrink-0 flex items-center" />
     </div>
   );
 }

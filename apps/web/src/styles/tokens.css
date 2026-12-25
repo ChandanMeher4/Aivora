@@ -1,0 +1,60 @@
+:root {
+  /* Core Editorial Cinema Palette */
+  --bg-ivory: #F4F0E8;
+  --surface-paper: #FBF9F5;
+  --surface-sand: #E9E2D7;
+  --ink: #28241F;
+  --ink-secondary: #4D473F;
+  --ink-muted: #665F56; /* AA-safe on ivory/paper/sand */
+  --divider: #D9D1C6;
+  --divider-strong: #C5BBB0;
+
+  /* Restrained Semantic Accents */
+  --accent-terracotta: #A96049;
+  --accent-terracotta-hover: #8F4D39;
+  --accent-terracotta-soft: rgba(169, 96, 73, 0.11);
+  --state-connected: #4A6A53;
+  --state-notice: #8C6C39;
+  --state-error: #9B3D2F;
+  --state-error-soft: rgba(155, 61, 47, 0.08);
+  --graphite: #6D675F;
+
+  /* Performance Stage (the single dark environment) */
+  --stage: #191817;
+  --stage-surface: #211F1D;
+  --stage-border: #33302C;
+  --stage-ink: #F4F0E8;
+  --stage-muted: #A69F95;
+
+  /* Typography */
+  --font-serif: "Newsreader", "Georgia", "Noto Sans Devanagari", serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Devanagari", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Restrained Shape Language */
+  --radius-control: 6px;
+  --radius-stage: 6px;
+  --radius-panel: 8px;
+
+  /* Motion Timing */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-control: 140ms;
+  --t-panel: 200ms;
+  --t-script: 260ms;
+}
+
+/* Restrained display markers for the 12 canonical emotion labels */
+:root {
+  --emo-happy: #9A7B2E;
+  --emo-sad: #4E6B7C;
+  --emo-angry: #9B3D2F;
+  --emo-fearful: #6C5B6E;
+  --emo-neutral: #746D64;
+  --emo-excited: #B45F36;
+  --emo-frustrated: #A96049;
+  --emo-melancholic: #526273;
+  --emo-hopeful: #4A6A53;
+  --emo-anxious: #8E5450;
+  --emo-confident: #42645D;
+  --emo-confused: #786655;
+}

@@ -41,7 +41,6 @@ export function pcmInt16ToNormalizedFloat32(int16, { targetPeak = 0.89, maxGain 
   const gain = Math.min(maxGain, targetPeak / peak);
   for (let i = 0; i < len; i++) {
     const x = out[i] * gain;
-    // Soft clip only near extremes
     out[i] = Math.abs(x) > 0.95 ? Math.tanh(x) : x;
   }
   return out;
@@ -81,20 +80,50 @@ export function float32ToWav(float32Array, sampleRate = 44100) {
 }
 
 /**
- * Lightweight browser-side acoustic prosody extraction for real subtext detection.
+ * Downsample Float32 samples into normalized [0.06, 1] peak bars for waveform display.
  */
-export async function extractProsodyHints(blob) {
-  if (typeof AudioContext === 'undefined' && typeof webkitAudioContext === 'undefined') {
-    return undefined;
+export function computePeaksFromSamples(samples, barCount = 72) {
+  if (!samples || samples.length === 0 || barCount <= 0) return [];
+  const blockSize = Math.max(1, Math.floor(samples.length / barCount));
+  const raw = new Float32Array(barCount);
+  let maxPeak = 0;
+
+  for (let i = 0; i < barCount; i++) {
+    const start = i * blockSize;
+    const end = i === barCount - 1 ? samples.length : Math.min(samples.length, start + blockSize);
+    let peak = 0;
+    for (let j = start; j < end; j++) {
+      const v = Math.abs(samples[j]);
+      if (v > peak) peak = v;
+    }
+    raw[i] = peak;
+    if (peak > maxPeak) maxPeak = peak;
+  }
+
+  const denom = maxPeak > 1e-4 ? maxPeak : 1;
+  return Array.from(raw, (v) => Math.max(0.08, Number((v / denom).toFixed(3))));
+}
+
+/**
+ * Decode an uploaded/recorded audio Blob once to extract BOTH prosody hints
+ * and real waveform peak bars — avoids duplicate AudioContext decodes.
+ */
+export async function analyzeAudioBlob(blob, barCount = 72) {
+  if (typeof window === 'undefined') {
+    return { prosody: undefined, peaks: [], durationSec: 0 };
   }
   const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) {
+    return { prosody: undefined, peaks: [], durationSec: 0 };
+  }
+
   const ctx = new Ctx();
   try {
     const arr = await blob.arrayBuffer();
     const audioBuffer = await ctx.decodeAudioData(arr);
     const channel = audioBuffer.getChannelData(0);
     const sr = audioBuffer.sampleRate;
-    const frameSize = Math.max(1, Math.floor(sr * 0.05)); // 50ms windows
+    const frameSize = Math.max(1, Math.floor(sr * 0.05));
 
     let sumRms = 0;
     let peak = 0;
@@ -122,18 +151,69 @@ export async function extractProsodyHints(blob) {
     for (const r of rmsValues) variance += (r - mean) ** 2;
     variance /= n;
 
-    const round = (v, min = 0, max = 1) => Math.max(min, Math.min(max, Number(v.toFixed(4))));
+    const round = (v) => Math.max(0, Math.min(1, Number(v.toFixed(4))));
+    const durationSec = Number(Math.max(0, audioBuffer.duration).toFixed(2));
 
     return {
-      rmsMean: round(mean),
-      rmsPeak: round(peak),
-      rmsVariance: round(Math.sqrt(variance)),
-      silenceRatio: round(silentFrames / n),
-      durationSec: Number(Math.min(65, audioBuffer.duration).toFixed(2)),
+      durationSec,
+      peaks: computePeaksFromSamples(channel, barCount),
+      prosody: {
+        rmsMean: round(mean),
+        rmsPeak: round(peak),
+        rmsVariance: round(Math.sqrt(variance)),
+        silenceRatio: round(silentFrames / n),
+        durationSec: Math.min(65, durationSec),
+      },
     };
   } catch {
-    return undefined;
+    return { prosody: undefined, peaks: [], durationSec: 0 };
   } finally {
     await ctx.close().catch(() => {});
   }
 }
+
+export function formatDuration(seconds) {
+  const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatTimecode(seconds) {
+  const total = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const mins = Math.floor(total / 60);
+  const secs = Math.floor(total % 60);
+  const frames = Math.floor((total % 1) * 24);
+  return `00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`;
+}
+
+export function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const SUPPORTED_AUDIO_EXTENSIONS = ['wav', 'mp3', 'mpeg', 'webm', 'mp4', 'm4a', 'ogg', 'flac'];
+
+export function isSupportedAudioFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith('audio/')) return true;
+  const ext = String(file.name || '').split('.').pop()?.toLowerCase();
+  return Boolean(ext && SUPPORTED_AUDIO_EXTENSIONS.includes(ext));
+}
+
+export const EMOTION_MARKER_COLORS = {
+  happy: 'var(--emo-happy)',
+  sad: 'var(--emo-sad)',
+  angry: 'var(--emo-angry)',
+  fearful: 'var(--emo-fearful)',
+  neutral: 'var(--emo-neutral)',
+  excited: 'var(--emo-excited)',
+  frustrated: 'var(--emo-frustrated)',
+  melancholic: 'var(--emo-melancholic)',
+  hopeful: 'var(--emo-hopeful)',
+  anxious: 'var(--emo-anxious)',
+  confident: 'var(--emo-confident)',
+  confused: 'var(--emo-confused)',
+};

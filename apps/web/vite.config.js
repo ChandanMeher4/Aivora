@@ -26,9 +26,6 @@ export default defineConfig({
           if (id.includes('@met4citizen/talkinghead') || id.includes('/node_modules/three/')) {
             return 'avatar-3d';
           }
-          if (id.includes('/node_modules/framer-motion/')) {
-            return 'motion';
-          }
           if (id.includes('/node_modules/react/')) {
             return 'react-vendor';
           }
