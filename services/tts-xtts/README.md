@@ -9,12 +9,12 @@ Both endpoints accept `X-Internal-Token`. On Modal (`modal_app.py`), auth **fail
 
 ---
 
-## Deploy Free on Modal (Recommended)
+## Deploy Free on Modal (Zero Card Needed)
 
-Modal's Starter tier includes **\$30/month free compute credits** (~50 hours/month of T4 GPU). The worker scales down to **0 containers** after 3 minutes of inactivity (\$0 idle).
+Modal's Starter tier lets you run **CPU-only serverless containers (`cpu=4.0, memory=8192`)** with **no credit card required** (`min_containers=0`, `max_containers=1`, scales to 0 after 2 minutes idle). If you later add a card on Modal (\$30/mo free credit), switch `XTTSWorker` to `gpu="T4"` for ~2–4 s warm inference.
 
-- **`/health`** runs on a tiny CPU gateway (~10 ms response) so checking `/api/capabilities` **never wakes or bills the GPU**.
-- **`/clone`** invokes the `@app.cls(gpu="T4")` worker with model weights cached in a persistent Modal Volume (`aivora-xtts-cache`).
+- **`/health`** runs on a tiny CPU gateway (~10 ms response) so checking `/api/capabilities` **never wakes the XTTS worker**.
+- **`/clone`** invokes `XTTSWorker` with model weights cached in a persistent Modal Volume (`aivora-xtts-cache`).
 
 ### 1. Install Modal CLI & sign in
 

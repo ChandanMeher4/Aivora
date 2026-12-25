@@ -1,7 +1,7 @@
-"""Serverless GPU XTTS v2 worker for AIvora on Modal (T4, scales to zero).
+"""Serverless XTTS v2 worker for AIvora on Modal (CPU-only by default, zero card needed).
 
 Exposes the exact HTTP contract expected by `apps/api/src/services/xttsClient.js`:
-  - GET  /health  (instant CPU gateway — never wakes or bills the GPU)
+  - GET  /health  (instant CPU gateway — never wakes or bills the worker)
   - POST /clone   (multipart form: text, language, speaker -> raw s16le 44.1 kHz mono PCM)
 
 Deploy steps:
@@ -9,6 +9,9 @@ Deploy steps:
   2. modal setup
   3. modal secret create aivora-xtts-secret XTTS_INTERNAL_TOKEN="<long-random-token>"
   4. modal deploy services/tts-xtts/modal_app.py
+
+Optional upgrade (if you later add a card on Modal): change `cpu=4.0, memory=8192`
+on `XTTSWorker` to `gpu="T4"` for ~2-4 s warm inference.
 """
 
 from __future__ import annotations
@@ -76,12 +79,13 @@ def _verify_token(provided: str | None) -> None:
 
 @app.cls(
     image=gpu_image,
-    gpu="T4",
+    cpu=4.0,
+    memory=8192,
     volumes={TTS_CACHE_DIR: model_volume},
     secrets=[xtts_secret],
     min_containers=0,
-    max_containers=2,
-    scaledown_window=180,
+    max_containers=1,
+    scaledown_window=120,
     timeout=300,
 )
 class XTTSWorker:
@@ -209,7 +213,7 @@ def web_app():
         # Instant CPU health check so Render /api/capabilities enables the toggle without cold-starting the GPU.
         return {
             "status": "ok",
-            "device": "cuda-serverless",
+            "device": "cpu-serverless",
             "model_loaded": True,
             "mode": "serverless",
         }
