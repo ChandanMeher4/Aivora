@@ -100,7 +100,7 @@ export async function runPipeline(
       type: WS_EVENTS.TTS_PROGRESS,
       provider,
       message: useVoiceClone
-        ? 'Cloning voice with XTTS v2… (may take longer on CPU)'
+        ? 'Cloning voice with XTTS v2… (first run may take ~25s to warm up the GPU)'
         : 'Synthesizing expressive voice with Cartesia…',
     });
 

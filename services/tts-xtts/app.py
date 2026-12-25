@@ -37,6 +37,7 @@ def _verify_token(provided: str | None) -> None:
 
 def _load_model() -> None:
     try:
+        os.environ.setdefault("COQUI_TOS_AGREED", "1")
         import torch
         from TTS.api import TTS
 
@@ -62,31 +63,6 @@ def _load_model() -> None:
         state["model"] = None
 
 
-def _probe_duration(file_path: Path) -> float | None:
-    try:
-        proc = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                str(file_path),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if proc.returncode != 0:
-            return None
-        return float(proc.stdout.strip())
-    except Exception:
-        return None
-
-
 def _synthesize_blocking(text: str, language: str, speaker_bytes: bytes) -> bytes:
     with tempfile.TemporaryDirectory(prefix="aivora-xtts-") as tmp:
         tmp_dir = Path(tmp)
@@ -97,13 +73,7 @@ def _synthesize_blocking(text: str, language: str, speaker_bytes: bytes) -> byte
 
         raw_speaker.write_bytes(speaker_bytes)
 
-        duration = _probe_duration(raw_speaker)
-        if duration is not None and duration > MAX_SPEAKER_SECONDS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Speaker sample exceeds {int(MAX_SPEAKER_SECONDS)}s limit.",
-            )
-
+        # Trim speaker reference clips cleanly to MAX_SPEAKER_SECONDS (XTTS v2 works best on 6-30s).
         conv = subprocess.run(
             [
                 "ffmpeg",
@@ -112,6 +82,8 @@ def _synthesize_blocking(text: str, language: str, speaker_bytes: bytes) -> byte
                 "error",
                 "-i",
                 str(raw_speaker),
+                "-t",
+                str(int(MAX_SPEAKER_SECONDS)),
                 "-vn",
                 "-ac",
                 "1",

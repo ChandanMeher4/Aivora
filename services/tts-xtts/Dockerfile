@@ -14,6 +14,8 @@ RUN useradd -m -u 10001 worker && mkdir -p /home/worker/.local/share/tts && chow
 USER worker
 
 ENV HOME=/home/worker
+ENV COQUI_TOS_AGREED=1
+ENV TTS_HOME=/home/worker/.local/share/tts
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
