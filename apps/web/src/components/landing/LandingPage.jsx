@@ -111,7 +111,7 @@ export default function LandingPage({ onNavigate }) {
                   vad={[-0.72, 0.58, -0.25]}
                   emotion="frustrated"
                   variant="stage"
-                  size={200}
+                  size={165}
                 />
                 <div className="absolute bottom-4 left-5 right-5 flex flex-col gap-2">
                   <div className="flex items-center justify-between font-mono-tech text-[10px] text-[var(--stage-muted)]">
