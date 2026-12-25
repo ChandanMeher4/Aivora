@@ -90,56 +90,58 @@ export default function App() {
     };
   }, []);
 
-  // Re-compile Oculus visemes whenever the script/duration/timestamps/avatar mode change
-  useEffect(() => {
-    if (result?.enhanced_text && enhancedDurationSec > 0) {
-      avatarRef.current?.prepareLipSync?.(result.enhanced_text, enhancedDurationSec, enhancedTimestamps);
-    } else {
-      avatarRef.current?.prepareLipSync?.('', 0, null);
-    }
-  }, [result, enhancedDurationSec, enhancedTimestamps, avatarMode]);
+  const lipSyncData = useMemo(() => {
+    if (!result?.enhanced_text || enhancedDurationSec <= 0) return null;
+    return {
+      text: result.enhanced_text,
+      durationSec: enhancedDurationSec,
+      timestamps: enhancedTimestamps,
+    };
+  }, [result, enhancedDurationSec, enhancedTimestamps]);
 
   // Single 60fps rAF sync loop driven directly by the <audio> element's currentTime:
-  // updates stage timeline, word highlight, 2D Acoustic Aperture waves, AND 3D TalkingHead lip-sync.
+  // reads avatarRef.current dynamically so mid-playback 2D <-> 3D switches pick up immediately.
   useEffect(() => {
-    const avatar = avatarRef.current;
     if (!isAudioPlaying) {
-      avatar?.syncAtTime?.(0, false, 0);
+      avatarRef.current?.syncAtTime?.(0, false, 0);
       return undefined;
     }
 
-    avatar?.speakWithHandsOnce?.();
+    avatarRef.current?.speakWithHandsOnce?.();
     let rafId = 0;
 
-    const samplePeak = (timeSec) => {
+    const sampleNormalizedAmplitude = (timeSec) => {
       if (!enhancedPeaks.length || enhancedDurationSec <= 0) return 0;
       const ratio = Math.max(0, Math.min(1, timeSec / enhancedDurationSec));
       const fIdx = ratio * (enhancedPeaks.length - 1);
       const lo = Math.floor(fIdx);
       const hi = Math.min(enhancedPeaks.length - 1, lo + 1);
       const frac = fIdx - lo;
-      return enhancedPeaks[lo] * (1 - frac) + enhancedPeaks[hi] * frac;
+      const raw = enhancedPeaks[lo] * (1 - frac) + enhancedPeaks[hi] * frac;
+      // Peaks floor at 0.08 during silence; remap to [0, 1] with mild curve so whispers stay expressive
+      const norm = Math.max(0, Math.min(1, (raw - 0.08) / 0.92));
+      return norm > 0.01 ? Math.pow(norm, 0.72) : 0;
     };
 
     const tick = () => {
       const el = enhancedAudioRef.current;
+      const activeAvatar = avatarRef.current;
       if (el && !el.paused && !el.ended) {
         const t = el.currentTime;
-        const amp = samplePeak(t);
+        const amp = sampleNormalizedAmplitude(t);
         setPlaybackTime(t);
         setLiveAmplitude(amp);
-        avatar?.syncAtTime?.(t, true, amp);
+        activeAvatar?.syncAtTime?.(t, true, amp);
         rafId = requestAnimationFrame(tick);
       } else {
         setLiveAmplitude(0);
-        avatar?.syncAtTime?.(0, false, 0);
+        activeAvatar?.syncAtTime?.(0, false, 0);
       }
     };
 
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      avatar?.syncAtTime?.(0, false, 0);
     };
   }, [isAudioPlaying, enhancedPeaks, enhancedDurationSec]);
 
@@ -663,6 +665,7 @@ export default function App() {
               onPlaybackTimeUpdate={handlePlaybackTimeUpdate}
               onPlaybackStateChange={setIsAudioPlaying}
               onReplayAvatar={handleReplayAvatar}
+              lipSyncData={lipSyncData}
               demoVoiceName={demoVoiceName}
             />
           </div>

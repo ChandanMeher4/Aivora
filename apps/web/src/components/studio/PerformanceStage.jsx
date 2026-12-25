@@ -42,6 +42,7 @@ export default function PerformanceStage({
   onPlaybackTimeUpdate,
   onPlaybackStateChange,
   onReplayAvatar,
+  lipSyncData = null,
   demoVoiceName = '',
 }) {
   const progress =
@@ -182,7 +183,12 @@ export default function PerformanceStage({
                 </div>
               }
             >
-              <CinemaAvatar ref={avatarRef} onReady={onAvatarReady} onLoadError={onAvatarError} />
+              <CinemaAvatar
+                ref={avatarRef}
+                onReady={onAvatarReady}
+                onLoadError={onAvatarError}
+                lipSyncData={lipSyncData}
+              />
             </Suspense>
           </AvatarErrorBoundary>
         ) : (
@@ -195,7 +201,7 @@ export default function PerformanceStage({
               liveAmplitude={liveAmplitude}
               playbackTime={playbackTime}
               variant="stage"
-              size={isFullscreen ? 320 : 230}
+              size={isFullscreen ? 420 : 336}
             />
           </div>
         )}
@@ -269,6 +275,7 @@ export default function PerformanceStage({
                 src={enhancedAudioUrl}
                 peaks={enhancedPeaks}
                 durationSec={enhancedDurationSec}
+                playbackTime={playbackTime}
                 externalAudioRef={enhancedAudioRef}
                 onTimeUpdate={onPlaybackTimeUpdate}
                 onPlayStateChange={onPlaybackStateChange}

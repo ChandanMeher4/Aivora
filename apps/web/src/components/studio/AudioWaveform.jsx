@@ -12,6 +12,7 @@ export default function AudioWaveform({
   durationSec = 0,
   label = 'Audio playback',
   compact = false,
+  playbackTime: controlledTime,
   onTimeUpdate,
   onPlayStateChange,
   externalAudioRef,
@@ -126,8 +127,9 @@ export default function AudioWaveform({
     }
   };
 
+  const displayTime = Number.isFinite(controlledTime) ? controlledTime : currentTime;
   const effectiveDuration = duration || durationSec || 0;
-  const progress = effectiveDuration > 0 ? Math.max(0, Math.min(1, currentTime / effectiveDuration)) : 0;
+  const progress = effectiveDuration > 0 ? Math.max(0, Math.min(1, displayTime / effectiveDuration)) : 0;
   const barHeightMax = compact ? 28 : 34;
 
   return (
@@ -186,7 +188,7 @@ export default function AudioWaveform({
       </div>
 
       <span className="font-mono-tech text-[11px] text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-        {formatDuration(currentTime)} / {formatDuration(effectiveDuration)}
+        {formatDuration(displayTime)} / {formatDuration(effectiveDuration)}
       </span>
 
       <button

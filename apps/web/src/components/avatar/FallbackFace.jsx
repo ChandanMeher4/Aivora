@@ -14,15 +14,16 @@ function buildHarmonicRingPath({
   amplitude,
   phase,
   verticalBias,
-  points = 88,
+  points = 96,
 }) {
   const coords = [];
   for (let i = 0; i < points; i++) {
     const theta = (i / points) * Math.PI * 2;
     const harmonic = Math.sin(theta * lobes + phase) * amplitude;
-    const overtone = Math.cos(theta * (lobes + 2) - phase * 0.7) * (amplitude * 0.34);
+    const overtone = Math.cos(theta * (lobes + 3) - phase * 1.15) * (amplitude * 0.42);
+    const flutter = Math.sin(theta * (lobes * 2 - 1) + phase * 1.7) * (amplitude * 0.18);
     const tilt = Math.sin(theta) * verticalBias;
-    const r = baseRadius + harmonic + overtone;
+    const r = baseRadius + harmonic + overtone + flutter;
     coords.push([cx + Math.cos(theta) * r, cy + Math.sin(theta) * (r + tilt)]);
   }
 
@@ -42,7 +43,7 @@ function buildHarmonicRingPath({
 
 /**
  * "Acoustic Aperture" — studio condenser / optical-iris visualization driven
- * by static VAD vectors at rest and live audio peak amplitude during playback.
+ * by static VAD vectors at rest and vivid real-time voice envelope energy during playback.
  */
 export default function FallbackFace({
   vad,
@@ -52,7 +53,7 @@ export default function FallbackFace({
   liveAmplitude = 0,
   playbackTime = 0,
   variant = 'stage',
-  size = 220,
+  size = 290,
 }) {
   const v = clamp(Array.isArray(vad) ? vad[0] : vad?.valence, -1, 1);
   const a = clamp(Array.isArray(vad) ? vad[1] : vad?.arousal, -1, 1);
@@ -61,25 +62,31 @@ export default function FallbackFace({
 
   const isStage = variant === 'stage';
   const ink = isStage ? '#EAE3D8' : '#28241F';
-  const subtle = isStage ? 'rgba(234, 227, 216, 0.16)' : 'rgba(40, 36, 31, 0.16)';
-  const subtleFine = isStage ? 'rgba(234, 227, 216, 0.08)' : 'rgba(40, 36, 31, 0.08)';
-  const terracotta = '#A96049';
-  const warmTone = v >= 0 ? 'rgba(234, 227, 216, 0.12)' : 'rgba(109, 103, 95, 0.16)';
+  const subtle = isStage ? 'rgba(234, 227, 216, 0.2)' : 'rgba(40, 36, 31, 0.18)';
+  const subtleFine = isStage ? 'rgba(234, 227, 216, 0.09)' : 'rgba(40, 36, 31, 0.09)';
+  const terracotta = '#C06E53';
+  const warmTone = isPlaying
+    ? `rgba(234, 227, 216, ${(0.08 + amp * 0.12).toFixed(2)})`
+    : v >= 0
+    ? 'rgba(234, 227, 216, 0.11)'
+    : 'rgba(109, 103, 95, 0.15)';
   const accentFill = loading || isPlaying
-    ? `rgba(169, 96, 73, ${(0.18 + amp * 0.22).toFixed(2)})`
+    ? `rgba(169, 96, 73, ${(0.18 + amp * 0.34).toFixed(2)})`
     : 'rgba(169, 96, 73, 0.16)';
 
   const geometry = useMemo(() => {
     const intensity = (a + 1) / 2;
     const poise = (d + 1) / 2;
     const lobes = Math.round(3 + intensity * 5);
-    const motionPhase = isPlaying ? playbackTime * (2.6 + intensity * 2.2) : 0;
+    const motionPhase = isPlaying ? playbackTime * (3.8 + intensity * 3.0) : 0;
 
-    const ampOuter = loading ? 1.5 : 1.5 + intensity * 8.5 + amp * 13;
-    const ampMid = loading ? 1.0 : 1.0 + intensity * 6 + amp * 10;
-    const outerRadius = 56 + poise * 20 + amp * 10;
-    const midRadius = 38 + poise * 14 + amp * 7;
-    const innerRadius = 15 + poise * 10 + amp * 4.5;
+    // Distinct, dramatic expansion when voice energy hits; calm geometry when paused or silent
+    const waveEnergy = isPlaying ? 0.12 + amp * 1.15 : 0;
+    const ampOuter = loading ? 1.5 : isPlaying ? 2.5 + intensity * 4 + waveEnergy * 16.5 : 2 + intensity * 6.5;
+    const ampMid = loading ? 1.0 : isPlaying ? 2.0 + intensity * 3 + waveEnergy * 12.5 : 1.5 + intensity * 4.5;
+    const outerRadius = isPlaying ? 58 + poise * 12 + amp * 20 : 58 + poise * 14;
+    const midRadius = isPlaying ? 40 + poise * 9 + amp * 14 : 40 + poise * 10;
+    const innerRadius = isPlaying ? 22 + poise * 4 + amp * 8.5 : 22 + poise * 5;
     const verticalBias = -v * 6;
 
     const outerPath = buildHarmonicRingPath({
@@ -97,15 +104,21 @@ export default function FallbackFace({
       baseRadius: midRadius,
       lobes: Math.max(3, lobes - 1),
       amplitude: ampMid,
-      phase: -v * 1.8 + 0.9 - motionPhase * 1.15,
-      verticalBias: verticalBias * 0.6,
+      phase: -v * 1.8 + 0.9 - motionPhase * 1.32,
+      verticalBias: verticalBias * 0.65,
     });
+
+    // Expanding acoustic ripple ring triggered smoothly along playback time during active speech
+    const rippleCycle = (playbackTime * 1.45) % 1;
+    const rippleRadius = outerRadius + 4 + rippleCycle * (22 + amp * 18);
+    const rippleOpacity = isPlaying ? Math.max(0, (1 - rippleCycle) * (0.15 + amp * 0.65)) : 0;
 
     const ticks = Array.from({ length: 24 }, (_, i) => {
       const angle = (i / 24) * Math.PI * 2 - Math.PI / 2;
       const major = i % 6 === 0;
-      const r1 = major ? 90 : 93;
-      const r2 = 98 + (major ? amp * 2 : 0);
+      const r1 = major ? 90 : 94;
+      const barKick = isPlaying ? Math.abs(Math.sin(playbackTime * 6.5 + i * 0.9)) * amp * 6 : 0;
+      const r2 = 99 + (major ? 2 + amp * 5 : barKick);
       return {
         x1: 120 + Math.cos(angle) * r1,
         y1: 112 + Math.sin(angle) * r1,
@@ -115,20 +128,40 @@ export default function FallbackFace({
       };
     });
 
-    const bars = Array.from({ length: 11 }, (_, i) => {
-      const norm = (i - 5) / 5;
-      const env = Math.max(0.2, 1 - Math.abs(norm) * 0.68);
-      const wave = isPlaying
-        ? Math.abs(Math.sin(playbackTime * 9.5 + i * 0.72)) * (6 + amp * 26)
-        : Math.sin(i * 1.7 + v * 3) * (2 + intensity * 4);
-      const height = Math.max(4, (isPlaying ? 5 + amp * 16 : 6 + intensity * 16 + poise * 5) * env + wave * env);
-      return { x: 120 + norm * 22, h: Math.min(40, height) };
+    // 15 vocal equalizer bars spanning the center aperture; taller & livelier when speaking
+    const barCount = 15;
+    const midIdx = (barCount - 1) / 2;
+    const bars = Array.from({ length: barCount }, (_, i) => {
+      const norm = (i - midIdx) / midIdx;
+      const env = Math.max(0.24, 1 - Math.abs(norm) * 0.64);
+      let height;
+      if (isPlaying) {
+        const fast = Math.abs(Math.sin(playbackTime * 12.5 + i * 0.78));
+        const cross = Math.abs(Math.cos(playbackTime * 7.2 - i * 1.15));
+        const dynamic = (0.35 + 0.65 * (0.62 * fast + 0.38 * cross)) * (amp * 46 + 4.5);
+        height = Math.max(4, Math.min(54, (5 + dynamic) * env));
+      } else {
+        const staticWave = Math.sin(i * 1.35 + v * 2.8) * (2.5 + intensity * 3.5);
+        height = Math.max(5, Math.min(28, (8 + intensity * 12 + poise * 4 + staticWave) * env));
+      }
+      return { x: 120 + norm * 25, h: height, active: isPlaying && amp > 0.2 && Math.abs(norm) < 0.45 + amp * 0.5 };
     });
 
-    const dotX = 120 + v * 28;
-    const dotY = 112 - a * 28;
+    const orbit = isPlaying ? playbackTime * 2.4 : 0;
+    const dotX = 120 + v * 26 + (isPlaying ? Math.cos(orbit) * amp * 8 : 0);
+    const dotY = 112 - a * 26 + (isPlaying ? Math.sin(orbit) * amp * 8 : 0);
 
-    return { outerPath, midPath, innerRadius, ticks, bars, dotX, dotY };
+    return {
+      outerPath,
+      midPath,
+      innerRadius,
+      rippleRadius,
+      rippleOpacity,
+      ticks,
+      bars,
+      dotX,
+      dotY,
+    };
   }, [v, a, d, loading, isPlaying, amp, playbackTime]);
 
   const fmt = (n) => (n > 0 ? `+${n.toFixed(2)}` : n.toFixed(2));
@@ -143,15 +176,34 @@ export default function FallbackFace({
       <svg
         width={size}
         height={size}
-        viewBox="0 0 240 224"
+        viewBox="-24 -28 288 280"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <circle cx="120" cy="112" r="98" stroke={subtleFine} strokeWidth="0.9" />
-        <circle cx="120" cy="112" r={88 + amp * 4} stroke={subtle} strokeWidth="0.9" strokeDasharray="2 5" />
+        {/* Ambient acoustic ripple on real speech energy */}
+        {geometry.rippleOpacity > 0.01 && (
+          <circle
+            cx="120"
+            cy="112"
+            r={geometry.rippleRadius.toFixed(2)}
+            stroke={terracotta}
+            strokeOpacity={geometry.rippleOpacity.toFixed(2)}
+            strokeWidth={1.1 + amp * 0.9}
+          />
+        )}
 
-        <line x1="16" y1="112" x2="224" y2="112" stroke={subtleFine} strokeWidth="0.85" />
-        <line x1="120" y1="8" x2="120" y2="216" stroke={subtleFine} strokeWidth="0.85" />
+        <circle cx="120" cy="112" r="99" stroke={subtleFine} strokeWidth="0.9" />
+        <circle
+          cx="120"
+          cy="112"
+          r={(88 + amp * 7).toFixed(2)}
+          stroke={subtle}
+          strokeWidth={isPlaying ? 1.1 : 0.9}
+          strokeDasharray="2.5 5"
+        />
+
+        <line x1="12" y1="112" x2="228" y2="112" stroke={subtleFine} strokeWidth="0.85" />
+        <line x1="120" y1="6" x2="120" y2="218" stroke={subtleFine} strokeWidth="0.85" />
 
         {geometry.ticks.map((t, i) => (
           <line
@@ -160,8 +212,8 @@ export default function FallbackFace({
             y1={t.y1.toFixed(1)}
             x2={t.x2.toFixed(1)}
             y2={t.y2.toFixed(1)}
-            stroke={t.major ? terracotta : subtle}
-            strokeWidth={t.major ? 1.4 : 0.85}
+            stroke={t.major || (isPlaying && amp > 0.35 && i % 3 === 0) ? terracotta : subtle}
+            strokeWidth={t.major ? 1.55 : 0.95}
           />
         ))}
 
@@ -169,8 +221,8 @@ export default function FallbackFace({
           d={geometry.outerPath}
           fill={warmTone}
           stroke={ink}
-          strokeOpacity={isPlaying ? 0.82 : 0.62}
-          strokeWidth={isPlaying ? 1.35 : 1.2}
+          strokeOpacity={isPlaying ? 0.9 : 0.65}
+          strokeWidth={isPlaying ? 1.55 : 1.25}
           style={transitionStyle}
         />
 
@@ -178,18 +230,18 @@ export default function FallbackFace({
           d={geometry.midPath}
           fill={accentFill}
           stroke={terracotta}
-          strokeWidth={isPlaying ? 1.55 : 1.35}
+          strokeWidth={isPlaying ? 1.8 : 1.4}
           style={transitionStyle}
         />
 
         <circle
           cx="120"
           cy="112"
-          r={geometry.innerRadius}
+          r={geometry.innerRadius.toFixed(2)}
           fill={isStage ? '#191817' : '#FBF9F5'}
           stroke={ink}
-          strokeOpacity="0.72"
-          strokeWidth="1"
+          strokeOpacity={isPlaying ? 0.88 : 0.72}
+          strokeWidth="1.1"
         />
 
         {geometry.bars.map((b, i) => (
@@ -199,9 +251,9 @@ export default function FallbackFace({
             y1={(112 - b.h / 2).toFixed(1)}
             x2={b.x.toFixed(1)}
             y2={(112 + b.h / 2).toFixed(1)}
-            stroke={i === 5 || (isPlaying && amp > 0.55 && i >= 3 && i <= 7) ? terracotta : ink}
-            strokeOpacity={i === 5 ? 0.95 : 0.68}
-            strokeWidth="1.65"
+            stroke={i === 7 || b.active ? terracotta : ink}
+            strokeOpacity={i === 7 || b.active ? 0.98 : 0.72}
+            strokeWidth={isPlaying ? 1.9 : 1.6}
             strokeLinecap="round"
           />
         ))}
@@ -209,16 +261,16 @@ export default function FallbackFace({
         <circle
           cx={geometry.dotX.toFixed(1)}
           cy={geometry.dotY.toFixed(1)}
-          r={3.2 + amp * 1.6}
+          r={(3.4 + amp * 2.2).toFixed(2)}
           fill={terracotta}
           stroke={isStage ? '#191817' : '#FBF9F5'}
-          strokeWidth="1.2"
+          strokeWidth="1.25"
         />
       </svg>
 
       <div
-        className="flex items-center gap-3 font-mono-tech text-[10px] tracking-[0.1em] uppercase"
-        style={{ color: isStage ? 'rgba(234, 227, 216, 0.62)' : 'var(--ink-muted)' }}
+        className="flex items-center gap-3 font-mono-tech text-[10.5px] tracking-[0.1em] uppercase"
+        style={{ color: isStage ? 'rgba(234, 227, 216, 0.68)' : 'var(--ink-muted)' }}
       >
         <span>V {fmt(v)}</span>
         <span aria-hidden="true">·</span>
